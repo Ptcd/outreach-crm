@@ -17,6 +17,7 @@ import Inbox from '@/pages/Inbox'
 import Texts from '@/pages/Texts'
 import Scoreboard from '@/pages/Scoreboard'
 import ResearchBoard from '@/pages/ResearchBoard'
+import Buildings from '@/pages/Buildings'
 import CallTime from '@/pages/CallTime'
 import SignContract from '@/pages/SignContract'
 import CallQueue from '@/pages/CallQueue'
@@ -99,6 +100,8 @@ export default function App() {
         <Route path="/approvals" element={colinOnly(<Approvals />)} />
         <Route path="/scoreboard" element={colinOnly(<Scoreboard />)} />
         <Route path="/research" element={colinOnly(<ResearchBoard />)} />
+        {/* the commercial lane (0334, Colin 2026-11-29): his own list of troubled buildings near home; no caller sees it */}
+        <Route path="/buildings" element={colinOnly(<Buildings />)} />
         <Route path="/room" element={colinOnly(<Room />)} />
         {/* a caller's own line into the room (0263); Colin has the whole room */}
         <Route path="/help" element={caller ? <Help /> : <Navigate to="/room" replace />} />

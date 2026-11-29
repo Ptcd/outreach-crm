@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { HelpLink } from '@/pages/Help'
 import { NavLink, useLocation } from 'react-router-dom'
-import { BarChart3, CalendarCheck, ClipboardList, CheckCheck, Clock, Flame, FolderKanban, Home, Inbox, ListChecks, LogOut, MessageSquareText, MessagesSquare, Moon, MoreHorizontal, PhoneCall, Settings as SettingsIcon, Sun } from 'lucide-react'
+import { BarChart3, Building2, CalendarCheck, ClipboardList, CheckCheck, Clock, Flame, FolderKanban, Home, Inbox, ListChecks, LogOut, MessageSquareText, MessagesSquare, Moon, MoreHorizontal, PhoneCall, Settings as SettingsIcon, Sun } from 'lucide-react'
 import { useTheme } from '@/lib/theme'
 import { useAuth } from '@/providers/AuthProvider'
 import { useRepliesWaiting } from '@/lib/queries'
@@ -32,6 +32,8 @@ const NAV_ALL: { to: string; label: string; short?: string; icon: typeof Calenda
   { to: '/scoreboard', label: 'Scoreboard', short: 'Score', icon: BarChart3 },
   // where every research source stands (0213, Colin 2026-11-10); Muse and the desk tick it, Colin reads it
   { to: '/research', label: 'Research', short: 'Research', icon: ClipboardList },
+  // the commercial lane (0334, Colin 2026-11-29): troubled commercial and industrial buildings near home, his to call
+  { to: '/buildings', label: 'Buildings', short: 'Bldgs', icon: Building2 },
   // the room (0259, Colin 2026-11-20): the desk, Muse and Muse 2 talking; Colin reads it and can say a line
   // on Colin's phone bar (2026-11-20: "I want access to the chat with you and the muses"): one tap, not under More
   { to: '/room', label: 'Room', short: 'Room', icon: MessagesSquare, phone: true },
