@@ -160,7 +160,7 @@ export function CallScript({ lead, contacts, messages, replyFacts, latestGate, p
 
       {core.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted p-3">
-          <p className="min-w-0 flex-1 text-sm">{short ? <><strong>The five answers Colin needs.</strong> {PHONE_SCRIPT.core_note}</> : `The whole script, ${questions.length} questions.`}</p>
+          <p className="min-w-0 flex-1 text-sm">{short ? <><strong>The short version.</strong> {PHONE_SCRIPT.core_note}</> : `The whole script, ${questions.length} questions.`}</p>
           <Button variant="outline" size="sm" onClick={() => setShort(!short)}>{short ? `Show all ${questions.length}` : 'Show the five'}</Button>
         </div>
       )}
