@@ -124,7 +124,9 @@ describe('a seller calling back the number they were just dialed from', () => {
     const t = await card('RETURN CALL RON', 'adil')
     await db.query(`update public.leads set locked_to = null where id = $1`, [t])
     const ph = (await rows<{ v: string }>(`select value_normalized v from public.contacts where lead_id = $1`, [t]))[0].v
-    expect((await one<{ ring: string[] }>(`public.inbound_call_ring($1, $2::timestamptz)`, [ph, NOW])).ring).toEqual(['adil'])
+    // 0337 (Colin 2026-11-29): Monday to Friday every call rings Thalia, Saturday and Sunday Tyler, whoever's card it is
+    expect(await one(`public.inbound_call_ring($1, $2::timestamptz)`, [ph, NOW])).toMatchObject({ ring: ['thalia'], cover: 'thalia', cover_for: 'adil' })
+    expect(await one(`public.inbound_call_ring($1, '2026-11-28T18:00:00Z'::timestamptz)`, [ph])).toMatchObject({ ring: ['adil'], cover_for: null })   // Saturday noon
     const u = await card('UNOWNED URSULA', 'adil')
     await db.query(`update public.leads set locked_to = null, assigned_to = null where id = $1`, [u])
     const ph2 = (await rows<{ v: string }>(`select value_normalized v from public.contacts where lead_id = $1`, [u]))[0].v

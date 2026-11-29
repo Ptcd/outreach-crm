@@ -43,12 +43,20 @@ describe('which language a phone speaks', () => {
 
 describe('the ring lookup', () => {
   it('carries the card\'s language, and says nobody is working outside the callers\' hours', async () => {
-    const off = await one<{ staffed: boolean; card: { lang: string } }>(`public.inbound_call_ring('2626641903', '2026-11-24 17:12:00+00')`)
+    // 0337: one caller has the phone each day, 8 AM to 9 PM, so a seller gets the full ring all day; outside those hours
+    // nobody is working
+    const off = await one<{ staffed: boolean; card: { lang: string } }>(`public.inbound_call_ring('2626641903', '2026-11-25 04:30:00+00')`)
     expect(off.card.lang).toBe('es')
-    expect(off.staffed).toBe(false)          // Tuesday 11:12 AM Central: Thalia starts at 3:30
+    expect(off.staffed).toBe(false)          // Tuesday 10:30 PM Central
+    expect((await one<{ staffed: boolean }>(`public.inbound_call_ring('2626641903', '2026-11-24 17:12:00+00')`)).staffed).toBe(true)   // Tuesday 11:12 AM: Thalia has the phone
     const on = await one<{ staffed: boolean }>(`public.inbound_call_ring('2626641903', '2026-11-24 22:00:00+00')`)
     expect(on.staffed).toBe(true)            // Tuesday 4 PM Central
+    // Thalia marked off: Tyler has the phone that day; both off: nobody
     await db.query(`insert into public.caller_off (person, day) values ('thalia', '2026-11-24')`)
+    expect(await one<{ staffed: boolean; ring: string[] }>(`public.inbound_call_ring('2626641903', '2026-11-24 22:00:00+00')`)).toMatchObject({ staffed: true })
+    expect(await one(`public.call_cover('2026-11-24 22:00:00+00')`)).toBe('adil')
+    await db.query(`insert into public.caller_off (person, day) values ('adil', '2026-11-24')`)
+    expect(await one(`public.call_cover('2026-11-24 22:00:00+00')`)).toBeNull()
     expect((await one<{ staffed: boolean }>(`public.inbound_call_ring('2626641903', '2026-11-24 22:00:00+00')`)).staffed).toBe(false)
   })
 })
