@@ -131,6 +131,12 @@ export function pickInbound(matches: PhoneMatch[] | null | undefined): PhoneMatc
   return matches.find((m) => m.exact) ?? matches[0]
 }
 
+/** Tell the server what happened to a call that rang in (0339: who answered, who quieted, who declined), so the calls
+ *  can be coached. Never in the way of the call itself. */
+function noteInbound(from: string, action: 'answered' | 'quieted' | 'declined', line: string | null) {
+  try { void supabase.rpc('inbound_call_action', { p_from: from, p_action: action, p_line: line }).then(() => undefined, () => undefined) } catch { /* nothing to tell */ }
+}
+
 /** How long a quieted call stays silent here: the phone server rings a seller 45 seconds, trying the app every few. */
 const QUIET_MS = 75_000
 
@@ -519,6 +525,7 @@ export function DialerProvider({ children }: { children: ReactNode }) {
     setActive({ status: 'in_call', to: from, label: fmtPhone(from) || 'Withheld number', leadId: null, startedAt: Date.now(),
       muted: false, error: null, answered: true, inbound: true, line })
     call.accept()
+    noteInbound(from, 'answered', line)
     const matches = await lookup.catch(() => [] as PhoneMatch[])
     const pick = pickInbound(matches)
     if (pick) {
@@ -535,6 +542,7 @@ export function DialerProvider({ children }: { children: ReactNode }) {
     incomingRef.current = null
     lookupRef.current = null
     setIncoming(null)
+    noteInbound(call.parameters.From ?? '', 'declined', call.customParameters.get('line') ?? null)
     call.reject()
   }, [])
 
@@ -552,6 +560,7 @@ export function DialerProvider({ children }: { children: ReactNode }) {
     quietRef.current = { digits: callerDigits(from), until: Date.now() + QUIET_MS }
     setIncoming(null)
     call.ignore()
+    noteInbound(from, 'quieted', line)
     const audio = (deviceRef.current as unknown as { audio?: { incoming?: (on: boolean) => unknown } } | null)?.audio
     try { audio?.incoming?.(false) } catch { /* a softphone without the switch: the tries are still ignored */ }
     setTimeout(() => { try { audio?.incoming?.(true) } catch { /* same */ } }, QUIET_MS)
@@ -562,6 +571,16 @@ export function DialerProvider({ children }: { children: ReactNode }) {
     }).catch(() => undefined)
   }, [])
   const clearQuieted = useCallback(() => setQuieted(null), [])
+
+  // An app that is open and registered for calls says so once a minute (0339): when a seller's call is missed, the
+  // ring log can tell "the app was not open" from "it rang and nobody answered".
+  useEffect(() => {
+    if (!ready) return
+    const beat = () => { try { void supabase.rpc('softphone_beat').then(() => undefined, () => undefined) } catch { /* not signed in here */ } }
+    beat()
+    const t = setInterval(beat, 60_000)
+    return () => clearInterval(t)
+  }, [ready])
 
   const hangUp = useCallback(() => {
     if (groupRef.current) { groupRef.current.hangUp(); return }     // a three-line round: the call she is on, or all of them
