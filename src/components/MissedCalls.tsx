@@ -8,6 +8,7 @@ import { Badge, ErrorNote, Section } from '@/components/ui/form'
 import { supabase } from '@/lib/supabaseClient'
 import { fmtDateTime, fmtPhone } from '@/lib/format'
 import { useColinHere } from '@/components/OnPhonePicker'
+import { CallButton } from '@/components/CallButton'
 
 type Missed = { call_sid: string; at: string; phone: string; status: string; voicemail: boolean; words: string | null; lead_id: string | null
   owner_name: string | null; property_address: string | null; municipality: string | null; stage: string | null; closed: boolean; card_closed?: boolean; phone_blocked?: boolean; called_back: boolean
@@ -41,6 +42,10 @@ export function MissedCalls() {
               <span className="text-muted-foreground">{fmtPhone(x.phone)} · {fmtDateTime(x.at)}</span>
               {x.verdict && NO_CALL[x.verdict] ? <Badge tone="bad">Don&apos;t call back: {NO_CALL[x.verdict]}</Badge> : <Badge tone="warn">Call them back</Badge>}
               {x.voicemail && <Badge tone="info">Voicemail</Badge>}
+              {/* one tap to call them back (Colin 2026-11-29); it goes out from the number they called (0336) */}
+              {!(x.verdict && NO_CALL[x.verdict]) && !x.phone_blocked && (
+                <CallButton to={x.phone} name={x.owner_name} address={x.property_address} leadId={x.lead_id} className="ml-auto" />
+              )}
             </div>
             {x.words
               ? <blockquote className="mt-1 rounded border-l-4 border-sky-400 bg-sky-50 p-2 text-[0.95rem] dark:bg-sky-950/30">&ldquo;{x.words}&rdquo;</blockquote>

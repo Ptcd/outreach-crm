@@ -11,6 +11,7 @@ import type { ActiveCall, IncomingCall } from '../src/lib/dialer'
 const dialer = {
   active: null as ActiveCall | null, incoming: null as IncomingCall | null, supported: true, ready: true,
   start: vi.fn(), accept: vi.fn(), decline: vi.fn(), hangUp: vi.fn(), toggleMute: vi.fn(), dismiss: vi.fn(),
+  quiet: vi.fn(), quieted: null as import('../src/lib/dialer').QuietedCall | null, clearQuieted: vi.fn(),
 }
 vi.mock('@/lib/supabaseClient', () => ({ supabase: {}, supabaseConfigured: true }))
 vi.mock('@/providers/AuthProvider', () => ({ useAuth: () => ({ member: { display_name: 'Colin' }, signOut: vi.fn() }) }))
@@ -34,7 +35,7 @@ const mount = (ui: React.ReactNode) => render(
 const jane = { lead_id: 'L1', owner_name: 'JANE ROE', property_address: '100 N MAIN ST', municipality: 'Milwaukee', lane: 'hold',
   stage: 'colin_call' as const, phone: '4145550101', person_name: null, blocked: false, exact: true }
 
-afterEach(() => { cleanup(); dialer.active = null; dialer.incoming = null; vi.clearAllMocks() })
+afterEach(() => { cleanup(); dialer.active = null; dialer.incoming = null; dialer.quieted = null; vi.clearAllMocks() })
 
 describe('a call coming in', () => {
   it('shows nothing while no call rings, and the ready dot when registered', () => {
@@ -50,7 +51,7 @@ describe('a call coming in', () => {
     expect(screen.queryByRole('menu')).toBeNull()
     fireEvent.click(bar.getByRole('button', { name: 'More' }))
     const menu = within(screen.getByRole('menu', { name: 'More pages' }))
-    expect(menu.getAllByRole('menuitem').map((a) => a.textContent)).toEqual(['My cards', 'Texts', 'Warm', 'Pipeline', 'Scoreboard', 'Research', 'Call time'])
+    expect(menu.getAllByRole('menuitem').map((a) => a.textContent)).toEqual(['My cards', 'Texts', 'Warm', 'Pipeline', 'Scoreboard', 'Research', 'Buildings', 'Call time'])
     fireEvent.click(menu.getByRole('menuitem', { name: 'Pipeline' }))
     expect(screen.getByTestId('where').textContent).toBe('/pipeline')
     expect(screen.queryByRole('menu')).toBeNull()
@@ -72,6 +73,25 @@ describe('a call coming in', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Answer' }))
     expect(dialer.accept).toHaveBeenCalledTimes(1)
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/lead/L1?call=1&phone=4145550101'))
+  })
+
+  it('Quiet stops the ringing here without declining; afterwards one tap calls them back (0336, Colin 2026-11-29)', () => {
+    dialer.incoming = { from: '+14145550101', line: '+12623812196', matches: [jane], lookupError: null, busy: true }
+    const v = mount(<IncomingCallBar />)
+    fireEvent.click(screen.getByRole('button', { name: /Quiet/ }))
+    expect(dialer.quiet).toHaveBeenCalledTimes(1)
+    expect(dialer.decline).not.toHaveBeenCalled()
+    expect(dialer.accept).not.toHaveBeenCalled()
+    // the call is no longer ringing here: the bar offers the call back
+    v.unmount()
+    dialer.incoming = null
+    dialer.quieted = { from: '+14145550101', line: '+12623812196', leadId: 'L1', label: 'JANE ROE, 100 N MAIN ST', at: Date.now() }
+    mount(<IncomingCallBar />)
+    expect(screen.getByRole('status').textContent).toContain('You quieted a call from JANE ROE, 100 N MAIN ST')
+    fireEvent.click(screen.getByRole('button', { name: 'Call back' }))
+    expect(dialer.start).toHaveBeenCalledWith({ to: '4145550101', label: 'JANE ROE, 100 N MAIN ST', leadId: 'L1', contactId: null })
+    expect(dialer.clearQuieted).toHaveBeenCalled()
+    expect(screen.getByTestId('where').textContent).toBe('/lead/L1?call=1&phone=4145550101')
   })
 
   it('gives the tab its title back when the ringing stops', () => {

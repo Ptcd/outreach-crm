@@ -77,9 +77,17 @@ export interface IncomingCall {
   micError?: string | null   // Answer was tapped and the microphone would not open: the call is still ringing
 }
 
+/** A call quieted on this phone (0336): the ringing stopped here, the seller rang on to the assistant, and the bar
+ *  offers the call back. */
+export interface QuietedCall { from: string; line: string | null; leadId: string | null; label: string; at: number }
+
 interface DialerApi {
   active: ActiveCall | null
   incoming: IncomingCall | null
+  /** Stop this call ringing HERE without ending it for the seller (never a reject), and remember it for a call back. */
+  quiet: () => void
+  quieted: QuietedCall | null
+  clearQuieted: () => void
   supported: boolean
   ready: boolean          // registered with Twilio: a seller's call can ring here
   start: (x: { to: string; label: string; leadId: string | null; contactId: string | null; quiet?: boolean }) => Promise<void>
@@ -123,6 +131,9 @@ export function pickInbound(matches: PhoneMatch[] | null | undefined): PhoneMatc
   return matches.find((m) => m.exact) ?? matches[0]
 }
 
+/** How long a quieted call stays silent here: the phone server rings a seller 45 seconds, trying the app every few. */
+const QUIET_MS = 75_000
+
 /** What the incoming bar says under the number. */
 export function inboundLabel(from: string, matches: PhoneMatch[] | null | undefined): string {
   const pick = pickInbound(matches)
@@ -135,6 +146,8 @@ export function DialerProvider({ children }: { children: ReactNode }) {
   const qc = useQueryClient()
   const [active, setActive] = useState<ActiveCall | null>(null)
   const [incoming, setIncoming] = useState<IncomingCall | null>(null)
+  const [quieted, setQuieted] = useState<QuietedCall | null>(null)
+  const quietRef = useRef<{ digits: string; until: number } | null>(null)
   const [ready, setReady] = useState(false)
   const deviceRef = useRef<TwilioDevice | null>(null)
   const devicePending = useRef<Promise<TwilioDevice> | null>(null)
@@ -182,9 +195,13 @@ export function DialerProvider({ children }: { children: ReactNode }) {
     // one ringing in at a time. The second is left alone, never rejected: a reject tells the phone company the line is
     // busy and ends the seller's call for every softphone under this name, the one showing Accept included (2026-11-14)
     if (incomingRef.current) { call.ignore(); return }
+    // quieted a moment ago (0336): the phone server keeps trying this app while the seller rings, and those tries stay
+    // silent. Ignored, never rejected.
+    const hush = quietRef.current && Date.now() < quietRef.current.until ? quietRef.current : null
+    if (hush && hush.digits && callerDigits(call.parameters.From ?? '') === hush.digits) { call.ignore(); return }
     incomingRef.current = call
     const busy = !!callRef.current || !!groupRef.current
-    if (busy) {   // Twilio stays quiet when a call is up: one short ring in her headset instead
+    if (busy || hush) {   // Twilio stays quiet when a call is up, and the ring is off after a quiet: one short ring instead
       try { void new Audio('/sounds/ring.wav').play().catch(() => undefined) } catch { /* no audio here */ }
     }
     const from = call.parameters.From ?? ''
@@ -521,6 +538,31 @@ export function DialerProvider({ children }: { children: ReactNode }) {
     call.reject()
   }, [])
 
+  // Quiet (Colin 2026-11-29: "if Tyler can't answer at that moment because on the other line it stops ringing"): the
+  // ringing stops on this phone and the screen clears. The call is IGNORED, never rejected: a reject ends the seller's
+  // call, an ignore leaves them ringing on to the assistant. The tries that follow in the same ring stay silent too.
+  const quiet = useCallback(() => {
+    const call = incomingRef.current
+    if (!call) return
+    const from = call.parameters.From ?? ''
+    const line = call.customParameters.get('line') ?? null
+    const lookup = lookupRef.current ?? Promise.resolve([] as PhoneMatch[])
+    incomingRef.current = null
+    lookupRef.current = null
+    quietRef.current = { digits: callerDigits(from), until: Date.now() + QUIET_MS }
+    setIncoming(null)
+    call.ignore()
+    const audio = (deviceRef.current as unknown as { audio?: { incoming?: (on: boolean) => unknown } } | null)?.audio
+    try { audio?.incoming?.(false) } catch { /* a softphone without the switch: the tries are still ignored */ }
+    setTimeout(() => { try { audio?.incoming?.(true) } catch { /* same */ } }, QUIET_MS)
+    setQuieted({ from, line, leadId: null, label: fmtPhone(from) || 'Withheld number', at: Date.now() })
+    void lookup.then((m) => {
+      const pick = pickInbound(m)
+      if (pick) setQuieted((q) => (q && q.from === from ? { ...q, leadId: pick.lead_id, label: inboundLabel(from, m) } : q))
+    }).catch(() => undefined)
+  }, [])
+  const clearQuieted = useCallback(() => setQuieted(null), [])
+
   const hangUp = useCallback(() => {
     if (groupRef.current) { groupRef.current.hangUp(); return }     // a three-line round: the call she is on, or all of them
     callRef.current?.disconnect()
@@ -585,13 +627,13 @@ export function DialerProvider({ children }: { children: ReactNode }) {
     }
   }, [device, finish])
 
-  const value = useMemo<DialerApi>(() => ({ active, incoming, supported, ready, start, startLines, lineResults, takeLineResults, accept, decline, hangUp, toggleMute, dismiss, testAssistant, addColin, dropVoicemail }),
-    [active, incoming, supported, ready, start, startLines, lineResults, takeLineResults, accept, decline, hangUp, toggleMute, dismiss, testAssistant, addColin, dropVoicemail])
+  const value = useMemo<DialerApi>(() => ({ active, incoming, quiet, quieted, clearQuieted, supported, ready, start, startLines, lineResults, takeLineResults, accept, decline, hangUp, toggleMute, dismiss, testAssistant, addColin, dropVoicemail }),
+    [active, incoming, quiet, quieted, clearQuieted, supported, ready, start, startLines, lineResults, takeLineResults, accept, decline, hangUp, toggleMute, dismiss, testAssistant, addColin, dropVoicemail])
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>
 }
 
 const NO_DIALER: DialerApi = {
-  active: null, incoming: null, supported: false, ready: false, start: async () => undefined, accept: async () => null,
+  active: null, incoming: null, quiet: () => undefined, quieted: null, clearQuieted: () => undefined, supported: false, ready: false, start: async () => undefined, accept: async () => null,
   startLines: async () => undefined, lineResults: [], takeLineResults: () => [],
   decline: () => undefined, hangUp: () => undefined, toggleMute: () => undefined, dismiss: () => undefined, testAssistant: async () => undefined,
   addColin: async () => 'The dialer is not available here.',

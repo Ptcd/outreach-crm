@@ -21,7 +21,7 @@ export const RING_NOTE_TAG = 'wpie-call-coming-in'   // public/sw.js uses the sa
 const RING_BUZZ = [500, 250, 500, 250, 500, 250, 900]
 
 export function IncomingCallBar() {
-  const { incoming, active, accept, decline } = useDialer()
+  const { incoming, active, accept, decline, quiet, quieted, clearQuieted, start } = useDialer()
   const nav = useNavigate()
   const [busy, setBusy] = useState(false)
   const ringing = useRef(false)
@@ -122,7 +122,31 @@ export function IncomingCallBar() {
     }
   }, [from])
 
-  if (!incoming) return null
+  // Quieted a moment ago (0336): the call went on to the assistant; one tap calls them back. It stays until she calls,
+  // dismisses it or half an hour passes; after that the call is on Today's missed calls like any other.
+  if (!incoming) {
+    if (!quieted || Date.now() - quieted.at > 30 * 60_000) return null
+    const onCallNow = !!active && ['connecting', 'ringing', 'in_call'].includes(active.status)
+    const digits = quieted.from.replace(/\D/g, '').slice(-10)
+    const callBack = () => {
+      void start({ to: digits, label: quieted.label, leadId: quieted.leadId, contactId: null })
+      clearQuieted()
+      if (quieted.leadId) nav(`/lead/${quieted.leadId}?call=1&phone=${digits}`)
+    }
+    return (
+      <div role="status" className="pt-safe fixed inset-x-0 top-0 z-[55] border-b-2 border-amber-500 bg-[#fffbeb] px-3 py-2 shadow-lg dark:bg-[#2b2106]">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center gap-2">
+          <p className="min-w-0 flex-1 text-sm">
+            <strong>You quieted a call</strong> from {quieted.label} at {new Date(quieted.at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}
+            {quieted.line ? `, on ${fmtPhone(quieted.line)}` : ''}. Call them back when you are free.
+          </p>
+          <button type="button" disabled={onCallNow || !digits} onClick={callBack}
+            className="h-11 rounded-lg bg-emerald-600 px-4 text-base font-semibold text-white transition hover:bg-emerald-700 disabled:opacity-60">Call back</button>
+          <button type="button" onClick={clearQuieted} className="h-11 rounded-lg border border-amber-700/40 px-3 text-sm">Dismiss</button>
+        </div>
+      </div>
+    )
+  }
   const m = incoming.matches
   const pick = pickInbound(m)
   const extra = m && m.length > 1 ? m.length - 1 : 0
@@ -152,6 +176,12 @@ export function IncomingCallBar() {
           className="mt-6 flex h-24 w-full items-center justify-center gap-3 rounded-2xl bg-emerald-600 text-3xl font-bold text-white shadow-lg transition active:scale-[0.98] hover:bg-emerald-700 disabled:opacity-60">
           <PhoneIncoming className="h-8 w-8" aria-hidden />{onCall ? 'Hang up and answer' : 'Answer'}
         </button>
+        {/* Quiet (Colin 2026-11-29): on the other line and cannot take it. The ringing stops here; the seller is not cut off */}
+        <button type="button" disabled={busy} onClick={quiet}
+          className="mt-3 h-14 w-full rounded-xl border-2 border-emerald-700/60 text-lg font-semibold text-emerald-900 transition hover:bg-emerald-600/10 disabled:opacity-60 dark:text-emerald-200">
+          Quiet: I can&apos;t take it now
+        </button>
+        <p className="mt-1 text-xs text-muted-foreground">Stops the ringing here. They keep ringing and reach the assistant, and you get a Call back button.</p>
         <button type="button" disabled={busy} onClick={decline}
           className="mt-3 h-12 w-full rounded-xl border border-emerald-700/40 text-base font-medium text-emerald-800 transition hover:bg-emerald-600/10 disabled:opacity-60">
           {onCall ? 'Let it go to Colin' : 'Decline'}
