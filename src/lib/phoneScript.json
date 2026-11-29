@@ -1,7 +1,7 @@
 {
-  "version": "2026-10-28",
+  "version": "2026-11-29",
   "source": "docs/THALIA_PLAYBOOK.md",
-  "voice": "Your own name: \"This is Thalia.\" Colin is \"my partner\"; say his name only when they ask who texted them, or when you book his walk. The only number you ever say is the one the Deal sheet on the card gives you, on a call, after its five steps. No number on the sheet: give none. Never text a price. Never offer, price, investor, contract, cash, as-is, assistant or a company name: say a number, an agreement, the place.",
+  "voice": "Your own name: \"This is Thalia.\" You speak for yourself, in the first person: never \"my partner\". We buy by phone: nobody comes out to see a house before a number. The only number you ever say is the one the Deal sheet on the card gives you, on a call, after you have their story. No number on the sheet: give none, and set the call where they get it. Never text a price. Never offer, price, investor, contract, cash, as-is, assistant or a company name: say a number, an agreement, the place.",
   "gate_legend": {
     "1": "reason + clock",
     "2": "decision makers",
@@ -18,7 +18,7 @@
     "What they said: their texts verbatim; reason, clock, who signs, their number (their words, never ours), flags; which text they are answering and when it went",
     "Hard stops known: STOP/hostile on any phone; signed elsewhere or an accepted offer; sheriff sale inside 14 days; elderly/ill with no family named; estate with nobody who can sign",
     "Gate box: six blank __/2 lines, filled after the call",
-    "Rules: never a number, range, percentage or value; never a company name; never a closing date, tenant removal or what I will do with the house; never re-ask a number they already gave"
+    "Rules: the only number is the Deal sheet's, said on a call; never a range, a percentage or a value; never a company name; never a closing date, tenant removal or what happens to the house after; never re-ask a number they already gave"
   ],
   "pickup": "This is Colin.",
   "questions": [
@@ -75,7 +75,7 @@
         5
       ],
       "say": "Who's living there right now, you, a tenant, or is it sitting empty?",
-      "listen_for": "Owner / tenant / vacant; access for a visit. Only if not already said. Tenants: 'What do they pay a month, and are they on a lease or month to month?' Several units: the rent for each."
+      "listen_for": "Owner / tenant / vacant; who could let someone in before closing. Only if not already said. Tenants: 'What do they pay a month, and are they on a lease or month to month?' Several units: the rent for each."
     },
     {
       "id": "q4b_list_tomorrow",
@@ -97,7 +97,7 @@
       "id": "q4d_photos",
       "gate_item": [],
       "say": "Could you text me a few pictures, inside and out?",
-      "listen_for": "Photos let Colin price it before he sees it."
+      "listen_for": "Pictures are how the place gets looked at: we buy without coming out."
     },
     {
       "id": "q5_timeline",
@@ -113,7 +113,7 @@
         2
       ],
       "say": "Is it just you on this, or is anyone else on the title or in the family who'd want a say?",
-      "listen_for": "Spouse, siblings, heir, partner, 'my kids handle it'. Get the name and whether they can be on the next call or at the visit.",
+      "listen_for": "Spouse, siblings, heir, partner, 'my kids handle it'. Get the name and whether they can be on the next call.",
       "branch": "estate -> 'Are you the one handling the house for the family, and have the court papers come through yet?'; company -> who signs for it"
     },
     {
@@ -156,7 +156,7 @@
       ],
       "say": "Are you behind on anything, the payment or the taxes?",
       "listen_for": "A sale date. Inside 14 days is a hard stop: say honestly there isn't time for a sale, mention a free HUD housing counselor.",
-      "branch": "sale date inside 14 days -> hard stop, no walk"
+      "branch": "sale date inside 14 days -> hard stop, no callback booked"
     },
     {
       "id": "q10b_other_buyers",
@@ -176,31 +176,31 @@
         2,
         6
       ],
-      "say": "Let me go over this with my partner. I'll call you back tomorrow at {time}. Does that work?",
-      "listen_for": "Set the callback at that exact time (the close below). On the callback you book Colin's walk if he wants to see it; nobody gets a number by phone. A clearly hot seller (a need and a rough house, or a sale or move date) gets Colin's walk booked now.",
-      "branch": "yes -> the package and the callback (or the walk if hot); not ready -> not_ready close"
+      "say": "Let me put this together. You'll get a call back tomorrow at {time}. Does that work?",
+      "listen_for": "The Deal sheet has a number: say it on this call instead, and skip this. No number yet: set the callback at that exact time (the close below); it is the call where they get the number. Nobody comes out first.",
+      "branch": "yes -> the package and the callback; not ready -> not_ready close"
     }
   ],
   "booking": [
     {
       "id": "b1_ask",
-      "say": "When's a good time for my partner Colin to come see it?",
-      "note": "Offer the soonest times first: the first buyer through the door usually wins."
+      "say": "Here's what happens next. We buy without coming out, so there's no appointment at the house. I'll put together what you told me, and you get a call back with a number. A no is completely fine.",
+      "note": "The Deal sheet on the card already gives you a number: say it now, on this call, and skip the callback. No number yet: this books the call where they get it."
     },
     {
       "id": "b2_two_options",
-      "say": "Tomorrow afternoon, or would {day} be better?",
-      "note": "Only if they hesitate."
+      "say": "Would later today work, or is {day} better?",
+      "note": "Inside a day when you can. Never leave it across a weekend without saying so."
     },
     {
       "id": "b3_access",
-      "say": "Who'll let him in, you or a tenant? Nobody has to move out for a sale.",
-      "note": "Confirm the address and access."
+      "say": "Could you text me a few pictures before then, inside and out?",
+      "note": "Pictures are how the place gets looked at: kitchen, bath, basement, the roof line, anything they mentioned."
     },
     {
       "id": "b4_signers",
-      "say": "Will everyone on the title be there?",
-      "note": "Every signer there, or agreed. The most important booking question."
+      "say": "Can everyone on the title be on that call?",
+      "note": "Every signer on the call, or agreed. The most important booking question."
     },
     {
       "id": "b5_number",
@@ -209,42 +209,42 @@
     },
     {
       "id": "b6_preframe",
-      "say": "It takes about 40 minutes. He walks the place with you and gives you his number right there.",
+      "say": "It takes about ten minutes. You hear the number for the place as you described it, and what happens after.",
       "note": "How long, what happens, that a decision is fine either way."
     },
     {
       "id": "b6b_yes_no",
-      "say": "If his number works for you, are you ready to give him a yes or a no that day? A no is completely fine.",
-      "note": "The yes-or-no agreement: ask it before the walk is set, and again on the confirm call the day before."
+      "say": "If the number works for you, can you give a yes or a no on that call? A no is completely fine.",
+      "note": "The yes-or-no agreement: ask it before the call is set."
     },
     {
       "id": "b7_confirm",
-      "say": "We'll text you the morning of to confirm.",
-      "note": "The app sends the morning-of reminder (cadence spec 3.4)."
+      "say": "I'll text you the time.",
+      "note": "Send it from the card."
     },
     {
       "id": "b8_call_instead",
-      "say": "Let me go over this with my partner. I'll call you back {day} at {time}. Does that work?",
-      "note": "Then the soft agreement: 'When I call, can you just tell me straight whether it works or not? A no is completely fine.' Honour the time exactly."
+      "say": "Let me put this together. You'll get a call back {day} at {time}. Does that work?",
+      "note": "Then the soft agreement: 'When you get that call, can you just say straight whether it works or not? A no is completely fine.' Honour the time exactly."
     }
   ],
   "objections": [
     {
       "id": "obj_who_are_you",
       "trigger": "Who are you / what company?",
-      "say": "{caller}. My partner and I buy houses in the area.",
+      "say": "{caller}. We buy houses in the area.",
       "note": "No company name."
     },
     {
       "id": "obj_who_texted",
       "trigger": "Who texted me?",
-      "say": "That was my partner, Colin.",
-      "note": "The only time Colin's name comes up before the walk."
+      "say": "That was us. I'm {caller}.",
+      "note": "Their text thread already carries a name. Never 'my partner'."
     },
     {
       "id": "obj_wholesaler",
       "trigger": "Are you a wholesaler / do you buy it yourself?",
-      "say": "Depends on the deal. Some we keep and rent, some we fix up or pass along to a partner. Either way you deal with us, and we tell you up front which it is.",
+      "say": "Depends on the house. Some we keep and rent, some we fix up and sell, and some we pass along to another buyer. Either way you deal with us, and we tell you up front which it is.",
       "note": "Say it plainly, never bring it up first."
     },
     {
@@ -256,14 +256,20 @@
     {
       "id": "obj_scam",
       "trigger": "Is this a scam?",
-      "say": "Fair question. We're local, around Milwaukee. Nothing happens until my partner has walked the place with you, and nobody signs anything over the phone.",
+      "say": "Fair question. We're local, in the Milwaukee area. You get the number in writing before anything is signed, a title office handles the closing, and you never pay us anything.",
       "note": "Only what is true."
     },
     {
       "id": "obj_give_me_a_number",
       "trigger": "Just give me a number / what's your offer?",
-      "say": "I can't put a number on a place we haven't seen, any more than you'd buy a car without driving it. My partner gives his number in person, once he's walked it, so it's a real number and not a guess.",
-      "note": "No number from you. If they still won't name one, or are leaving: the anchor card under Their number, when Colin has it on (it says the one figure you may say)."
+      "say": "I can give you a number on a call. Two things first: what shape is the inside in, and what do you need to get out of it?",
+      "note": "Then the Deal sheet's number, for the condition they describe. No number on the sheet yet: set the call for it. Never by text."
+    },
+    {
+      "id": "obj_see_it",
+      "trigger": "Don't you need to see it?",
+      "say": "We buy without coming out. The number is for the place as you describe it. Someone looks before closing, and if it matches, the number stands.",
+      "note": "Colin 2026-11-28: no pricing at the house. Ask for pictures."
     },
     {
       "id": "obj_lowball",
@@ -281,7 +287,7 @@
       "id": "obj_listed",
       "trigger": "I have an agent / it's listed",
       "say": "That's fine, we buy listed houses too and I won't get in your agent's way. When do you need to be done by? If a sure close by then would help, that's worth a talk.",
-      "note": "Not a stop (Colin 2026-11-22: \"We can still buy listed stuff\"). Get their date, the list price and the agent's name. Never run the agent down or suggest cutting them out. An accepted offer with a buyer is a stop: ask when it closes and whether we can check in if it falls through. No number on the phone."
+      "note": "Not a stop (Colin 2026-11-22: \"We can still buy listed stuff\"). Get their date, the list price and the agent's name. Never run the agent down or suggest cutting them out. An accepted offer with a buyer is a stop: ask when it closes and whether we can check in if it falls through. The only number is the Deal sheet's."
     },
     {
       "id": "obj_think",
@@ -298,8 +304,8 @@
     {
       "id": "obj_send_offer",
       "trigger": "Send me an offer by text / email",
-      "say": "We'd be guessing, and a guess would only cost you. Let me get the details, my partner and I will go over it, and I'll call you back.",
-      "note": "No written number. Colin gives his number at the house."
+      "say": "A number by text would be a guess, and a guess would only cost you. Let me get the details, and you get a call back with a real one.",
+      "note": "No written number until the agreement itself, sent from the card."
     },
     {
       "id": "obj_other_offer",
@@ -311,7 +317,7 @@
       "id": "obj_good_shape",
       "trigger": "My house is in good shape, why would I sell cheap?",
       "say": "You might not. Plenty of nice houses sell to us because of the timing, not the condition. What's got you thinking about it at all?",
-      "note": "Perfect house plus retail ask is a follow-up, not a visit."
+      "note": "Perfect house plus retail ask is a follow-up, not a number call."
     },
     {
       "id": "obj_no_hurry",
@@ -322,13 +328,13 @@
     {
       "id": "obj_what_do_you_do",
       "trigger": "What do you do with the houses?",
-      "say": "Depends on the house. Some we fix and rent, some we fix and sell. We tell you which once my partner has seen it.",
+      "say": "Depends on the house. Some we fix and rent, some we fix and sell.",
       "note": "Only true statements."
     },
     {
       "id": "obj_real_person",
       "trigger": "Are you a real person? / who texted me?",
-      "say": "Yes, I'm {caller}. The texts were from my partner, Colin; an automated assistant helps us with texts.",
+      "say": "Yes, I'm {caller}. The texts were from us; an automated assistant helps us with texts.",
       "note": "On a live call this is simply true."
     },
     {
@@ -346,7 +352,7 @@
     {
       "id": "obj_curious",
       "trigger": "I'm just curious what it's worth",
-      "say": "We're buyers, not appraisers, and my partner only puts a number on a place once he's gone over it. Is selling something you're actually weighing?",
+      "say": "We're buyers, not appraisers, so a number from us is what we'd pay, not what it's worth. Is selling something you're actually weighing?",
       "note": "Curious only: polite exit."
     },
     {
@@ -370,8 +376,8 @@
     {
       "id": "obj_counter",
       "trigger": "(On the callback) Can't you just tell me a number?",
-      "say": "He doesn't guess over the phone. If it's not a fit when he's there, he'll tell you straight, and a no is fine too.",
-      "note": "Never a number, a range or a percentage on the phone. At the house Colin answers a counter himself."
+      "say": "I can. It's for the place as you've described it, and someone looks at it before closing. If it doesn't work for you, a no is fine.",
+      "note": "Say the Deal sheet's number once, then stop talking. Never a range or a percentage. A counter goes to Colin."
     }
   ],
   "not_ready": [
@@ -636,5 +642,13 @@
     "inbound": "Hi, this is {caller}. Is this about {street}?",
     "returned": "Hi, is this {first_name}? This is {caller}, returning your call about {street}."
   },
-  "openers_note": "We call them (cold, or after they texted) far more often than they call us. Every caller uses their own name; Colin is \"my partner\" (when Colin calls, he is the caller and says his own name). Inbound only when they called our line in the last few hours. A seller who called our line and got nobody is called back first in Power hour, with their voicemail on the card."
+  "openers_note": "We call them (cold, or after they texted) far more often than they call us. Every caller uses their own name; Colin is \"my partner\" (when Colin calls, he is the caller and says his own name). Inbound only when they called our line in the last few hours. A seller who called our line and got nobody is called back first in Power hour, with their voicemail on the card.",
+  "core": [
+    "q3_motivation",
+    "q4_condition",
+    "q6_decision_makers",
+    "q7_number",
+    "q10_owed"
+  ],
+  "core_note": "The five answers Colin needs before the number call: why they would sell, what shape the place is in, who decides, what they need out of it, what is owed. Get these in their words, then book the call back. Everything else can wait for that call."
 }

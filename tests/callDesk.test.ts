@@ -177,9 +177,16 @@ describe('call answers -> walk gate', () => {
     expect(CALL_SCRIPT.every((q) => q.choices?.length || q.text || q.number)).toBe(true)
     const all = JSON.stringify(PHONE_SCRIPT)
     expect(all).not.toMatch(/\bSam\b/)
-    expect(PHONE_SCRIPT.objections).toHaveLength(24)
-    // Thalia's packet (2026-10-27): her own name, Colin is "my partner", never as-is, never a number on the first call
+    expect(PHONE_SCRIPT.objections).toHaveLength(25)   // + "Don't you need to see it?" (2026-11-29)
+    // Thalia's packet (2026-10-27): her own name, never as-is
     expect(all).not.toMatch(/I buy as-is|Colin Merrill's assistant|before I leave/)
+    // Colin 2026-11-28 and 11-29: we buy by phone and nobody comes out first, a caller never says "my partner", and the
+    // only number is the Deal sheet's. Nothing a caller SAYS books a visit or sends the seller to a partner.
+    const said = [...PHONE_SCRIPT.questions, ...PHONE_SCRIPT.booking, ...PHONE_SCRIPT.objections, ...PHONE_SCRIPT.not_ready].map((l) => l.say).join(' | ')
+    expect(said).not.toMatch(/my partner|come see it|walks the place|gives his number in person|haven't seen/i)
+    // the short version: the five answers Colin needs before the number call, each a real question, in the script's order
+    expect(PHONE_SCRIPT.core).toEqual(['q3_motivation', 'q4_condition', 'q6_decision_makers', 'q7_number', 'q10_owed'])
+    expect(PHONE_SCRIPT.core!.every((id) => PHONE_SCRIPT.questions.some((q) => q.id === id))).toBe(true)
     expect(callScript({ street: '2825 S Logan Av', first_name: 'John' })[0].say[0]).toBe('Are you still the owner of 2825 S Logan Av?')
   })
 

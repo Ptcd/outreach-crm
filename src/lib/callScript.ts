@@ -11,6 +11,7 @@ export type ScriptJson = {
   before_pickup: string[]; pickup: string
   questions: { id: string; gate_item: number[]; say: string; listen_for?: string; branch?: string }[]
   booking: Line[]; objections: (Line & { trigger: string })[]; not_ready: Line[]
+  core?: string[]; core_note?: string   // the short version: the question ids Colin needs answered before the number call
 }
 export const PHONE_SCRIPT = SCRIPT as ScriptJson
 

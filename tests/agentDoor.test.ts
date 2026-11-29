@@ -755,7 +755,11 @@ describe('on the real migrations', () => {
     const owner = (await one<{ who: string }>(`select locked_to::text who from public.leads where id = $1`, [a.lead_id])).who
     expect(['thalia', 'adil']).toContain(owner)
     expect(await r(`public.inbound_call_ring('+1 (414) 555-0777', $1::timestamptz)`, [wk])).toMatchObject({ ring: [owner], return_call: false, dialed_by: null, locked_to: owner })
-    expect(await r(`public.inbound_call_ring('4145550777', '2026-10-25T15:00:00Z'::timestamptz)`)).toMatchObject({ ring: [owner] })   // Saturday too: the lock beats the shift
+    // a weekend (0335, Colin 2026-11-29: "all calls his or thalias ring him"): either caller's card rings the weekend
+    // caller alone, and says whose card it was. A look at another moment moves nothing; only a call happening now does.
+    expect(await r(`public.inbound_call_ring('4145550777', '2026-10-25T15:00:00Z'::timestamptz)`)).toMatchObject({ ring: ['adil'], cover: 'adil', cover_for: owner === 'adil' ? null : owner, locked_to: owner, staffed: true })
+    expect((await one<{ who: string }>(`select locked_to::text who from public.leads where id = $1`, [a.lead_id])).who).toBe(owner)
+    expect(await r(`public.inbound_call_ring_who('4145550777', '2026-10-26T02:30:00Z'::timestamptz)`)).toMatchObject({ ring: ['adil'], staffed: false })   // Sunday 9:30 PM: his, but past the full-ring hours
     // with no lock the shift decides (the number is also on Sam Follow's card above: the lookup is by phone, so every
     // card holding it is unlocked here)
     await db.query(`update public.leads set locked_to = null, assigned_to = null where id in (select lead_id from public.contacts where kind = 'phone' and value_normalized = '4145550777')`)

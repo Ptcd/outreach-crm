@@ -90,6 +90,11 @@ export function CallScript({ lead, contacts, messages, replyFacts, latestGate, p
   const hot = clearlyHot(facts as never)
   const questions = callScript(vars)
   const answered = questions.filter((q) => answerOf(facts, q.id)).length
+  // the short version (Colin 2026-11-29: Tyler "needs something standard to work from to qualify for me"): the five answers
+  // Colin needs before the number call. A caller starts on it; the whole script is one tap away.
+  const core = PHONE_SCRIPT.core ?? []
+  const [short, setShort] = useState(caller !== 'colin' && core.length > 0)
+  const shown = short ? questions.filter((q) => core.includes(q.qid)) : questions
   // the exit anchor (0149): off unless Colin turned it on in Settings
   const offer = useOfferSettings()
   const anchorMode = offer.data?.mode ?? 'off'
@@ -153,8 +158,14 @@ export function CallScript({ lead, contacts, messages, replyFacts, latestGate, p
         </div>
       </details>
 
+      {core.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted p-3">
+          <p className="min-w-0 flex-1 text-sm">{short ? <><strong>The five answers Colin needs.</strong> {PHONE_SCRIPT.core_note}</> : `The whole script, ${questions.length} questions.`}</p>
+          <Button variant="outline" size="sm" onClick={() => setShort(!short)}>{short ? `Show all ${questions.length}` : 'Show the five'}</Button>
+        </div>
+      )}
       <ol className="space-y-3">
-        {questions.map((q, i) => (
+        {shown.map((q, i) => (
           <Fragment key={q.qid}>
             <QuestionCard n={i + 1} q={q} facts={facts} replyFacts={replyFacts} onSave={save} showGates={caller === 'colin'} />
             {q.id === 'price' && anchorMode !== 'off' && (
