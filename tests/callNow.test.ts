@@ -119,6 +119,20 @@ describe('the dings for one seller', () => {
     expect((await claim(T('09:00', '2026-11-25')))[0]).toMatchObject({ kind: 'ding', n: 1 })
   })
 
+  it('starts again for the new caller when the card moves (0343)', async () => {
+    const c = await card('MOVED MEG')
+    const t0 = T('15:00')
+    await reply(c, plus(t0, -1))
+    expect((await claim(t0))[0]).toMatchObject({ person: 'adil', n: 1 })
+    expect((await claim(plus(t0, 5)))[0]).toMatchObject({ person: 'adil', n: 2 })
+    await db.query(`select public.card_move($1, 'thalia', 'the seller is texting now', 'Colin')`, [c])
+    const first = await claim(plus(t0, 7))
+    expect(first).toHaveLength(1)
+    expect(first[0]).toMatchObject({ person: 'thalia', n: 1, email: 'thalia.alerts@example.com' })
+    expect((await claim(plus(t0, 12)))[0]).toMatchObject({ person: 'thalia', n: 2 })
+    expect((await dings(c)).map((d) => `${d.person}${d.n}`)).toEqual(['adil1', 'adil2', 'thalia1', 'thalia2'])
+  })
+
   it('stops when the seller is no longer waiting: reached by phone, or a later no', async () => {
     const a = await card('REACHED RITA')
     const b = await card('NOPE NORA')
