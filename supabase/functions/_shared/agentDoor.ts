@@ -49,6 +49,8 @@ export interface DoorDb {
   roomFileLinks?(who: string, read: unknown): Promise<unknown>
   /** the files on a card (0256): every contract whole, in plain words, with a short-lived link to the PDF */
   cardFiles?(a: { lead_id: string | null; contract_id: string | null }): Promise<Record<string, unknown>>
+  /** the recorded calls (0340): the list, with a short-lived link to each one's audio */
+  callRecordings?(a: Record<string, unknown>, agent: string): Promise<Record<string, unknown>>
   addProspect(p: Record<string, unknown>, agent: string): Promise<Record<string, unknown>>
   findProspects(f: { address?: string; phone?: string; name?: string; lead_id?: string; only_agent?: boolean; limit: number }): Promise<unknown[]>
   prospectCounts(): Promise<Record<string, unknown>>
@@ -368,6 +370,11 @@ export const TOOLS: { role: ToolRole; name: string; description: string; inputSc
   { role: 'any', name: 'card_files',
     description: "Read the documents stored on a card. Today that is its contracts (offers sent for signature and signed offers). For each one: status, who signed and when, `terms` (every filled term: price, closing date, earnest money and who holds it, proof of funds, inspection, and `additional`, the added provisions word for word, which say who pays which closing cost and what the contingencies are), `in_plain_words` (the same as sentences, including whether a title company is named), `condition_report` (the seller's yes answers with their explanations), and `pdf.url`, a link to the whole PDF good for 10 minutes (the signed one when it is signed). Also `deal`: the price, closing date and the title company Colin has put on the deal, if any. Read this before you ask Colin or anyone outside what a contract says. Read only: it changes nothing, and it is not a way to send, change or void a contract. Attachments on records replies are read with records_file_get.",
     inputSchema: { type: 'object', properties: { lead_id: S('the card'), contract_id: S('one contract, when you have its id (find_prospects gives it); lead_id is then not needed') } } },
+  // 0340 (Colin 2026-11-29: "just give them a door to all the recordings"): the recorded calls, with the audio
+  { role: 'any', name: 'call_recordings',
+    description: "The recorded phone calls, newest first, so you can listen to how a call went. Each call has: who was on our side (caller), whether we called or the seller called us, when, how long, the card, `notes` (the automatic summary, outcome and what the seller said about why, condition, who signs and their number) and `audio_url`, a link to the recording that works for 10 minutes: fetch it and listen. Pass words=true, or one call_sid, to get every word said, speaker by speaker ('Us:' is our caller). Filters: days (default 7, up to 90), caller (thalia, tyler or colin), lead_id (every call on one card), min_seconds (default 20, which leaves out most voicemails; use 45 for real conversations), limit (default 10, up to 25), before (the started_at of the last call shown, for the next page). Read only. To judge a caller, listen to the audio: tone, pace and whether they wait after a question are not in the words.",
+    inputSchema: { type: 'object', properties: { days: { type: 'integer', description: 'how many days back (default 7)' }, caller: S('thalia, tyler or colin'), lead_id: S('every recorded call on this card'), call_sid: S('one call, in full'),
+      min_seconds: { type: 'integer', description: 'shortest call to list (default 20)' }, limit: { type: 'integer', description: 'how many (default 10, up to 25)' }, words: { type: 'boolean', description: 'include every word said' }, before: S('started_at of the last call shown') } } },
   { role: 'any', name: 'due_today',
     description: 'Every card whose time has come, oldest first, each with the whole card and why it was waiting: check_back (a dated not-now, a hold, an estate or family wait whose date arrived), booked_call / booked_visit (today), call_due / text_due (a stop the team or you owes), contract_waiting (a contract sent and not signed, with who still has to sign). days_late says how overdue. Also `stuck`: the safety net, cards that would otherwise be lost: no_next_step (a warm card with no date), reply_unanswered (2+ hours), unlogged_call, text_stale (planned, never went), unknown_caller (a text from a phone no card has), dormant_replied (put to sleep after they replied). Read both lists every morning and act on each one: a text, a mark_card, or tell Colin. Nothing on either list may stay there two days running.',
     inputSchema: { type: 'object', properties: {} } },
@@ -832,6 +839,11 @@ export async function callTool(name: string, args: Json, agent: Agent, db: DoorD
       if (!lead && !contract) return { value: { ok: false, reason: 'name a card (lead_id) or a contract (contract_id)' }, isError: true }
       if ((lead && !uuid.test(lead)) || (contract && !uuid.test(contract))) return { value: { ok: false, reason: 'lead_id and contract_id are ids as find_prospects gives them' }, isError: true }
       const r = await db.cardFiles({ lead_id: lead, contract_id: contract })
+      return { value: r, isError: (r as Json)?.ok === false }
+    }
+    case 'call_recordings': {
+      if (!db.callRecordings) return { value: { ok: false, reason: 'the recordings are not available here' }, isError: true }
+      const r = await db.callRecordings(args, agent.name)
       return { value: r, isError: (r as Json)?.ok === false }
     }
     case 'call_list_top_up': {

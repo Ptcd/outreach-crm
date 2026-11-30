@@ -6,7 +6,7 @@ import path from 'node:path'
 import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { SUPABASE_STUB } from './supabaseStub'
-import { TOOLS, channelAuthor, handleMessage, keyFrom, keyFromUrl, textProblem, type Agent, type DoorDb } from '../supabase/functions/_shared/agentDoor'
+import { TOOLS, channelAuthor, handleMessage, keyFrom, keyFromUrl, textProblem, toolAllowed, type Agent, type DoorDb } from '../supabase/functions/_shared/agentDoor'
 
 const MIGRATIONS_DIR = path.resolve(__dirname, '../supabase/migrations')
 const MIGRATION = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()
@@ -142,6 +142,18 @@ describe('the MCP routing', () => {
       ['card_facts_set', 'agent_card_facts_set', { lead_id: 'L1', sqft: 1200, source: 'county assessor record' }]] as const) {
       expect((await call(grok, tool, args, db)).value).toEqual({ fn, args: { p: args, p_agent: 'Grok' } })
     }
+  })
+  it('call_recordings reaches the recordings with the filters as sent; a narrowed key does not see it (0340)', async () => {
+    const grok: Agent = { id: 'k10', name: 'Grok', role: 'agent' }
+    const seen: unknown[] = []
+    const db = fakeDb({ callRecordings: async (a, agent) => { seen.push([a, agent]); return { ok: true, calls: [{ call_sid: 'CA1', audio_url: 'https://x/y.mp3' }] } } })
+    const r = await call(grok, 'call_recordings', { caller: 'tyler', min_seconds: 45, words: true }, db)
+    expect(r.isError).toBeFalsy()
+    expect(seen).toEqual([[{ caller: 'tyler', min_seconds: 45, words: true }, 'Grok']])
+    expect((r.value as { calls: { audio_url: string }[] }).calls[0].audio_url).toBe('https://x/y.mp3')
+    const narrow: Agent = { id: 'k11', name: 'Muse 2', role: 'agent', tools: ['add_prospects'] }
+    expect(toolAllowed(narrow, TOOLS.find((t) => t.name === 'call_recordings')!)).toBe(false)
+    expect(toolAllowed(grok, TOOLS.find((t) => t.name === 'call_recordings')!)).toBe(true)
   })
   it('person marks go to the person; a dnc with no person is the whole card, as before', async () => {
     const seen: string[] = []

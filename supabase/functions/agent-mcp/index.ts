@@ -98,6 +98,20 @@ Deno.serve(async (req) => {
       const link = await sb.storage.from('contracts').createSignedUrl(path, LINK_SECONDS)
       return link.error ? null : link.data.signedUrl
     }),
+    // the recorded calls (0340): the database lists them; an audio path leaves here only as a 10-minute link
+    callRecordings: async (a, agent) => {
+      const r = await rpc('agent_call_recordings', { p: a, p_agent: agent }) as { ok?: boolean; calls?: Record<string, unknown>[] }
+      for (const c of r?.calls ?? []) {
+        const path = typeof c.audio_path === 'string' ? c.audio_path : null
+        delete c.audio_path
+        if (!path) { c.audio_url = null; c.audio_note = 'no audio kept for this call'; continue }
+        const link = await sb.storage.from('calls').createSignedUrl(path, LINK_SECONDS)
+        c.audio_url = link.error ? null : link.data.signedUrl
+        if (link.error) c.audio_note = 'the link could not be made: ' + link.error.message
+        else c.audio_expires_in_seconds = LINK_SECONDS
+      }
+      return r as Record<string, unknown>
+    },
     dueToday: () => rpc('agent_due_today', {}) as Promise<unknown[]>,
     markCard: (m, a) => rpc('agent_mark_card', { p_lead_id: m.lead_id, p_mark: m.mark, p_reason: m.reason, p_date: m.date, p_phone: m.phone, p_agent: a }) as Promise<Record<string, unknown>>,
     markPerson: (m, a) => rpc('agent_mark_person', { p_lead_id: m.lead_id, p_mark: m.mark, p_interest_id: m.interest_id, p_phone: m.phone, p_reason: m.reason, p_agent: a }) as Promise<Record<string, unknown>>,
