@@ -15,6 +15,7 @@ export interface CallNowDing {
   id: string; kind: 'ding' | 'waiting' | 'gave_up' | 'test'; lead_id: string | null; person: string; email: string | null
   n?: number; of?: number; owner_name?: string | null; address?: string | null; municipality?: string | null
   said?: string | null; warm_at?: string | null; estate?: boolean; count?: number; card_caller?: string; card_caller_name?: string
+  moved_from?: string | null   // 0344: the card just moved to this caller from the other one
 }
 export interface CallNowSummary { dings: number; waiting: number; gave_up: number; tests: number; pushes: number; emails: number; nothing: number; errors: string[]; off?: string }
 
@@ -51,7 +52,7 @@ export function callNowMessage(d: CallNowDing, appUrl: string): { title: string;
   const again = (d.n ?? 1) > 1
   const title = `${d.kind === 'test' ? 'TEST: ' : ''}${again ? 'Still waiting, call now' : 'Call now'}: ${about}`
   const said = snippet(d.said ?? '', 90)
-  const body = `${said ? `They wrote: "${said}". ` : ''}Tap to call. Everything you need is on the screen.`
+  const body = `${said ? `They wrote: "${said}". ` : ''}${d.moved_from ? `This card is yours now (it was ${d.moved_from}'s). ` : ''}Tap to call. Everything you need is on the screen.`
   const url = `${app}/call-now/${d.lead_id}#callnow-${d.lead_id}`
   const plain = `${app}/call-now/${d.lead_id}`
   return {

@@ -56,7 +56,13 @@ beforeEach(async () => {
   await as(null)
   await db.exec(`delete from public.call_now_dings; delete from public.reply_drafts; delete from public.messages; delete from public.tasks;
     update public.leads set human_takeover_at = null; update public.campaign_control set call_now_dings = true where id = 1`)
+  await appOpen(['thalia', 'adil'])           // both at work unless a test says otherwise: each keeps their own cards
 })
+// whose app is open right now (softphone_seen): that is who is working (0344)
+const appOpen = async (people: string[]) => {
+  await db.exec(`delete from public.softphone_seen`)
+  for (const p of people) await db.query(`insert into public.softphone_seen (person, first_at, last_at) values ($1::public.team_person, now(), '2027-01-01')`, [p])
+}
 
 describe('the dings for one seller', () => {
   it('dings at once, again after 5 minutes, then 10, then every 30, six in all, then tells Colin once', async () => {
@@ -111,8 +117,8 @@ describe('the dings for one seller', () => {
     const c = await card('NIGHT NED')
     await reply(c, T('21:59'))
     expect(await claim(T('22:00'))).toEqual([])
-    await db.query(`insert into public.caller_off (person, day) values ('adil', '2026-11-25')`)
-    expect(await claim(T('09:00', '2026-11-25'))).toEqual([])
+    await db.query(`insert into public.caller_off (person, day) values ('adil', '2026-11-25'), ('thalia', '2026-11-25')`)
+    expect(await claim(T('09:00', '2026-11-25'))).toEqual([])        // both off that day: nobody to ding, nobody to move it to
     await db.exec(`delete from public.caller_off; update public.campaign_control set call_now_dings = false where id = 1`)
     expect(await claim(T('09:00', '2026-11-25'))).toEqual([])
     await db.exec(`update public.campaign_control set call_now_dings = true where id = 1`)
@@ -142,6 +148,66 @@ describe('the dings for one seller', () => {
     await db.query(`insert into public.messages (lead_id, channel, direction, status, body, sent_at) values ($1, 'call', 'in', 'reached', 'Call', $2)`, [a, plus(t0, 2)])
     await reply(b, plus(t0, 3), 'Not interested', 'not_interested')
     expect(await claim(plus(t0, 6))).toEqual([])
+  })
+})
+
+describe('the card goes to whoever is working (0344)', () => {
+  it('moves to the other caller when only their app is open, and dings them from the start', async () => {
+    const c = await card('LEANNE SCHERF')                       // Tyler's card
+    await appOpen(['thalia'])
+    const t0 = T('15:00')
+    await reply(c, plus(t0, -1), 'Selling it moving to North Carolina')
+    const out = await claim(t0)
+    expect(out).toHaveLength(1)
+    expect(out[0]).toMatchObject({ kind: 'ding', person: 'thalia', n: 1, moved_from: 'Tyler', email: 'thalia.alerts@example.com' })
+    expect((await rows<{ who: string }>(`select public.card_caller($1)::text as who`, [c]))[0].who).toBe('thalia')
+    expect(callNowMessage(out[0], 'https://a.example').body).toContain("This card is yours now (it was Tyler's)")
+    // it moves once: Tyler's app opening later does not take it back, and Thalia's dings carry on
+    await appOpen(['adil'])
+    const next = await claim(plus(t0, 5))
+    expect(next[0]).toMatchObject({ person: 'thalia', n: 2, moved_from: null })
+    expect((await dings(c)).filter((d) => d.kind === 'moved')).toHaveLength(1)
+  })
+
+  it('stays with its own caller while their app is open', async () => {
+    const c = await card('STAYS STAN')
+    await appOpen(['adil', 'thalia'])
+    await reply(c, T('14:59'))
+    expect((await claim(T('15:00')))[0]).toMatchObject({ person: 'adil', moved_from: null })
+  })
+
+  it('goes to whoever has the phone that day when no app is open: Thalia on a weekday, Tyler on a weekend', async () => {
+    const wk = await card('WEEKDAY WES')                         // Tyler's card, a Tuesday
+    await appOpen([])
+    await reply(wk, T('14:59'))
+    expect((await claim(T('15:00')))[0]).toMatchObject({ person: 'thalia', moved_from: 'Tyler' })
+    const we = await card('WEEKEND WILMA', 'thalia')             // Thalia's card, a Saturday
+    await reply(we, T('14:59', '2026-11-28'))
+    const sat = await claim(T('15:00', '2026-11-28'))
+    expect(sat.find((d) => d.lead_id === we)).toMatchObject({ person: 'adil', moved_from: 'Thalia' })
+  })
+
+  it('never picks a caller who is off today, and carries the ones already waiting', async () => {
+    const old = await card('OLD OLIVE')                          // Tyler's, wrote two days ago: no series of her own
+    await reply(old, T('10:00', '2026-11-22'))
+    await appOpen(['thalia'])
+    await db.query(`insert into public.caller_off (person, day) values ('thalia', '2026-11-24')`)
+    expect(await claim(T('09:00'))).toEqual([])                   // Thalia is off: it stays Tyler's, and he is outside his hours
+    expect((await rows<{ who: string }>(`select public.card_caller($1)::text as who`, [old]))[0].who).toBe('adil')
+    await db.exec(`delete from public.caller_off`)
+    const out = await claim(T('14:00'))
+    expect((await rows<{ who: string }>(`select public.card_caller($1)::text as who`, [old]))[0].who).toBe('thalia')
+    expect(out.find((d) => d.kind === 'waiting')).toMatchObject({ person: 'thalia', count: 1 })
+    expect(out.filter((d) => d.kind === 'ding')).toEqual([])      // an old reply still gets no series
+  })
+
+  it('leaves a seller their own caller already dialed', async () => {
+    const c = await card('DIALED DAN')
+    await appOpen(['thalia'])
+    await reply(c, T('14:00'))
+    await db.query(`insert into public.messages (lead_id, channel, direction, status, body, sent_at) values ($1, 'call', 'in', 'no_answer', 'Call: No answer', $2)`, [c, T('14:30')])
+    expect(await claim(T('15:00'))).toEqual([])
+    expect((await rows<{ who: string }>(`select public.card_caller($1)::text as who`, [c]))[0].who).toBe('adil')
   })
 })
 
