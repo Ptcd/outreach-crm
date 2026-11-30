@@ -1,0 +1,95 @@
+// A seller who writes back interested dings their caller until the caller dials (0342; Colin 2026-11-30: "a
+// notification that dings and then dings again every like 5 minutes or something until they do it ... have everything
+// right there in 1 touch"). Every minute the reply agent asks call_now_claim what is due and sends it: a ding to the
+// card's caller (push to the devices registered under their login, an email with the first one), once a day a line
+// with how many sellers are still waiting, and a line to Colin when every ding went and nobody dialed. The database
+// decides who, when and when to stop; this only words it and sends it. Tapping a ding opens /call-now/<card>, which
+// dials (the address ends #callnow-..., which public/sw.js reads to make the alert stay up, buzz and carry Call now).
+// Nothing here texts or calls a seller.
+import { firstName, snippet } from './notify.ts'
+
+type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>
+export type PushTo = (person: string, message: { title: string; body: string; url: string }) => Promise<number>
+
+export interface CallNowDing {
+  id: string; kind: 'ding' | 'waiting' | 'gave_up' | 'test'; lead_id: string | null; person: string; email: string | null
+  n?: number; of?: number; owner_name?: string | null; address?: string | null; municipality?: string | null
+  said?: string | null; warm_at?: string | null; estate?: boolean; count?: number; card_caller?: string; card_caller_name?: string
+}
+export interface CallNowSummary { dings: number; waiting: number; gave_up: number; tests: number; pushes: number; emails: number; nothing: number; errors: string[]; off?: string }
+
+const esc = (x: string) => x.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch] as string))
+const CT = 'America/Chicago'
+const clock = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleTimeString('en-US', { timeZone: CT, hour: 'numeric', minute: '2-digit' }) : '')
+
+/** The name to show: never the owner's on an estate card (it may be the person who died), never a company's as a person's. */
+export function sellerName(d: Pick<CallNowDing, 'owner_name' | 'estate'>): string {
+  if (d.estate) return ''
+  return firstName(d.owner_name ?? null, '').replace(/[,;]+$/, '')
+}
+
+export function callNowMessage(d: CallNowDing, appUrl: string): { title: string; body: string; url: string; subject: string; text: string; html: string } {
+  const app = appUrl.replace(/\/+$/, '')
+  if (d.kind === 'waiting') {
+    const n = Number(d.count ?? 0)
+    const title = n === 1 ? '1 seller who wrote back is waiting for your call' : `${n} sellers who wrote back are waiting for your call`
+    const url = `${app}/call-now#callnow-list`
+    const body = 'Tap to call them, one after the other. Each one shows what they wrote.'
+    return { title, body, url, subject: title, text: `${title}.\n\nOpen the list and call them: ${app}/call-now\nNothing is sent from this email.`,
+      html: `<p><strong>${esc(title)}.</strong></p><p><a href="${app}/call-now">Open the list and call them</a>.</p><p style="color:#777;font-size:12px">Nothing is sent from this email.</p>` }
+  }
+  const who = sellerName(d)
+  const where = [d.address, d.municipality].filter(Boolean).join(', ')
+  const about = [who, d.address].filter(Boolean).join(', ') || 'A seller'
+  if (d.kind === 'gave_up') {
+    const caller = d.card_caller_name ?? d.card_caller ?? 'The caller'
+    const title = `Not called: ${about}`
+    const body = `${caller} was alerted ${d.n ?? 6} times and has not dialed. They wrote at ${clock(d.warm_at)}: "${snippet(d.said ?? '', 80)}"`
+    const url = `${app}/lead/${d.lead_id}`
+    return { title, body, url, subject: title, text: `${title}\n${body}\n${url}`, html: `<p><strong>${esc(title)}</strong></p><p>${esc(body)}</p><p><a href="${url}">Open the card</a></p>` }
+  }
+  const again = (d.n ?? 1) > 1
+  const title = `${d.kind === 'test' ? 'TEST: ' : ''}${again ? 'Still waiting, call now' : 'Call now'}: ${about}`
+  const said = snippet(d.said ?? '', 90)
+  const body = `${said ? `They wrote: "${said}". ` : ''}Tap to call. Everything you need is on the screen.`
+  const url = `${app}/call-now/${d.lead_id}#callnow-${d.lead_id}`
+  const plain = `${app}/call-now/${d.lead_id}`
+  return {
+    title, body, url, subject: `Call now: ${about}`,
+    text: `A seller wrote back and is waiting for a call.\n${where}\n\nThey wrote at ${clock(d.warm_at)}: ${d.said ?? ''}\n\nCall them now: ${plain}\nNothing is sent from this email.`,
+    html: `<p><strong>A seller wrote back and is waiting for a call.</strong></p><p>${esc(where)}</p><p>They wrote at ${esc(clock(d.warm_at))}: “${esc(d.said ?? '')}”</p>`
+      + `<p><a href="${plain}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Call them now</a></p>`
+      + `<p style="color:#777;font-size:12px">Nothing is sent from this email.</p>`,
+  }
+}
+
+export async function runCallNowDings(opts: { rpc: Rpc; push: PushTo | null
+  email: ((m: { to: string; subject: string; text: string; html: string }) => Promise<void>) | null; appUrl: string; now?: () => Date }): Promise<CallNowSummary> {
+  const s: CallNowSummary = { dings: 0, waiting: 0, gave_up: 0, tests: 0, pushes: 0, emails: 0, nothing: 0, errors: [] }
+  // nowhere to send anything: claim nothing, so nothing is marked as said that nobody heard
+  if (!opts.push && !opts.email) { s.off = 'neither push (VAPID) nor email (SMTP) is set up'; return s }
+  const r = await opts.rpc('call_now_claim', { p_now: (opts.now ?? (() => new Date()))().toISOString() })
+  if (r.error) { s.errors.push(r.error.message.slice(0, 200)); return s }
+  for (const d of (Array.isArray(r.data) ? r.data : []) as CallNowDing[]) {
+    if (d.kind === 'ding') s.dings += 1
+    else if (d.kind === 'waiting') s.waiting += 1
+    else if (d.kind === 'gave_up') s.gave_up += 1
+    else s.tests += 1
+    const m = callNowMessage(d, opts.appUrl)
+    let pushed = 0
+    let emailed = false
+    if (opts.push) {
+      try { pushed = await opts.push(d.person, { title: m.title, body: m.body, url: m.url }); s.pushes += pushed }
+      catch (e) { s.errors.push(`${d.person} push ${d.id.slice(-6)}: ${String(e).slice(0, 160)}`) }
+    }
+    const mailTo = opts.email && d.email && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(d.email) ? d.email : null
+    if (mailTo) {
+      try { await opts.email!({ to: mailTo, subject: m.subject, text: m.text, html: m.html }); s.emails += 1; emailed = true }
+      catch (e) { s.errors.push(`${d.person} email ${d.id.slice(-6)}: ${String(e).slice(0, 160)}`) }
+    }
+    if (pushed === 0 && !emailed) s.nothing += 1
+    await opts.rpc('call_now_sent', { p_id: d.id, p_pushed: pushed, p_emailed: emailed,
+      p_note: pushed === 0 && !emailed ? `no device registered for alerts${d.email ? '' : ' and no alert email'} for ${d.person}` : null })
+  }
+  return s
+}

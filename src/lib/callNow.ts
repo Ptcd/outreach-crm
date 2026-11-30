@@ -1,0 +1,60 @@
+// The Call now screen (0342): what a caller sees when they tap the ding for a seller who wrote back. Pure helpers,
+// so the wording and the "dial by itself" rule are tested without a browser.
+import { displayOwner } from '@/lib/cardTop'
+
+export interface CallNowCard {
+  lead_id: string; owner_name: string | null; address: string | null; municipality: string | null; reasons: string[]
+  estate: boolean; caller: string | null; said: string | null; said_at: string | null
+  phone10: string | null; contact_id: string | null; phone_name: string | null; dialed: boolean
+  thread: { who: 'us' | 'them'; body: string | null; at: string }[]; more: number; next_lead: string | null
+}
+export interface CallNowRow {
+  lead_id: string; caller: string; owner_name: string | null; address: string | null; municipality: string | null
+  said: string | null; said_at: string | null; dials: number; last_dial: string | null; estate: boolean
+}
+
+/** The card a tapped ding asks us to dial: the address ends #callnow-<card id> (public/sw.js, callNow.ts on the server). */
+export function autoDialLead(hash: string | null | undefined): string | null {
+  const m = /[#&]callnow-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/i.exec(hash ?? '')
+  return m ? m[1].toLowerCase() : null
+}
+
+/** The seconds a caller has to say "not yet" before the screen dials by itself. */
+export const AUTO_DIAL_SECONDS = 3
+
+/** Dial by itself only when the ding was for THIS card, there is a number, nobody has dialed since they wrote, this
+ *  browser can place calls and no call is up. */
+export function shouldAutoDial(x: { hashLead: string | null; card: Pick<CallNowCard, 'lead_id' | 'phone10' | 'dialed'> | null | undefined
+  supported: boolean; busy: boolean }): boolean {
+  return !!x.card && !!x.hashLead && x.hashLead === x.card.lead_id.toLowerCase() && !!x.card.phone10 && !x.card.dialed && x.supported && !x.busy
+}
+
+/** Who to ask for. An estate card's owner may be the person who died, so nobody is named; the number's own name
+ *  (the person a trace tied to it) beats the title's. */
+export function sayName(c: Pick<CallNowCard, 'owner_name' | 'phone_name' | 'estate'>): { full: string; first: string } {
+  if (c.estate) return { full: '', first: '' }
+  const full = displayOwner(c.phone_name) || displayOwner(c.owner_name)
+  const company = /\b(llc|inc|corp|trust|estate|properties|holdings|bank|church|company)\b/i.test(full)
+  return { full, first: company ? '' : (full.split(/\s+/)[0] ?? '') }
+}
+
+/** "just now", "12 minutes ago", "3 hours ago", "2 days ago". */
+export function agoWords(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return ''
+  const min = Math.max(0, Math.round((now.getTime() - new Date(iso).getTime()) / 60_000))
+  if (min < 2) return 'just now'
+  if (min < 60) return `${min} minutes ago`
+  const h = Math.round(min / 60)
+  if (h < 24) return h === 1 ? '1 hour ago' : `${h} hours ago`
+  const d = Math.round(h / 24)
+  return d === 1 ? '1 day ago' : `${d} days ago`
+}
+
+/** The five answers Colin needs, in a few words each (the questions themselves come from the phone script). */
+export const FIVE_LABELS: Record<string, string> = {
+  q3_motivation: 'Why they would sell',
+  q4_condition: 'What shape it is in',
+  q6_decision_makers: 'Who decides',
+  q7_number: 'Their number',
+  q10_owed: 'What is owed',
+}

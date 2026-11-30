@@ -5,6 +5,7 @@
 const SHELL = 'wpie-shell-v1'
 const RING_TAG = 'wpie-call-coming-in'               // the same tag the app uses (components/IncomingCallBar)
 const RING_BUZZ = [500, 250, 500, 250, 500, 250, 900]
+const CALL_NOW_BUZZ = [400, 200, 400, 200, 800]
 // A call's alert buzzes again like a ringing phone (Colin 2026-11-14: "make it so it rings a notification on our devices
 // even when the app isn't open"): every RING_EVERY_MS, RING_REPEATS more times after the first, about 20 seconds. The
 // phone server sends a second alert half way through its 45 seconds of ringing, which starts this again. It stops the
@@ -79,6 +80,9 @@ self.addEventListener('push', (event) => {
     data: { url: data.url || '/inbox', ring },
   }
   if (!ring) {
+    // "Call now" (0342, url ends #callnow-...): a seller wrote back and is waiting for a call. It stays up until it is
+    // tapped, buzzes, and carries a Call now button; any tap opens the call screen, which dials
+    if (/#callnow-/.test(data.url || '')) Object.assign(options, { requireInteraction: true, vibrate: CALL_NOW_BUZZ, actions: [{ action: 'call', title: 'Call now' }] })
     event.waitUntil(self.registration.showNotification(data.title || 'Reply needs you', options))
     return
   }

@@ -19,6 +19,7 @@ import Scoreboard from '@/pages/Scoreboard'
 import ResearchBoard from '@/pages/ResearchBoard'
 import Buildings from '@/pages/Buildings'
 import CallTime from '@/pages/CallTime'
+import CallNow from '@/pages/CallNow'
 import SignContract from '@/pages/SignContract'
 import CallQueue from '@/pages/CallQueue'
 import Settings from '@/pages/Settings'
@@ -106,6 +107,8 @@ export default function App() {
         {/* a caller's own line into the room (0263); Colin has the whole room */}
         <Route path="/help" element={caller ? <Help /> : <Navigate to="/room" replace />} />
         <Route path="/call-time" element={<CallTime />} />
+        <Route path="/call-now" element={<CallNow />} />
+        <Route path="/call-now/:id" element={<CallNow />} />
         <Route path="*" element={<Navigate to="/today" replace />} />
       </Routes>
     </Layout>
