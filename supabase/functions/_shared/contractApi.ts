@@ -9,7 +9,7 @@
 //   pdf                          a short-lived link to the Offer as sent or the sealed PDF
 //   seal                         finishes a fully signed contract if sealing was interrupted
 import {
-  newLink, openForSigner, previewOffer, quickPreview, quickSend, seal, sendOffer, signAsSeller,
+  newLink, openForSigner, previewAgreement, previewOffer, quickPreview, quickSend, seal, sendAgreement, sendOffer, signAsSeller,
   type ContractPorts, type OfferContext, type QuickAsk,
 } from './contracts.ts'
 import { bytesToB64 } from './contractPdf.ts'
@@ -82,6 +82,45 @@ export async function handleContractSign(ports: ContractPorts, body: Body, req: 
         signature: (body.signature as string | null) ?? null, recr: (body.recr as never) ?? null, ip: req.ip, ua: req.ua }) }
     }
     return { status: 400, body: { ok: false, reason: 'bad request' } }
+  } catch (e) {
+    return { status: 500, body: { ok: false, reason: `Something went wrong: ${String(e instanceof Error ? e.message : e).slice(0, 200)}` } }
+  }
+}
+
+/** A work agreement (0341): a contract with no card. Who may ask is settled by the caller of this (the `agreement`
+ *  function: an owner login, or the desk with the shared secret).
+ *    agreement_preview   the PDF with a PREVIEW watermark, nothing saved
+ *    agreement_send      the company signs with its kept signature; the other party is emailed a private link
+ *    agreement_link      a fresh link for the other party (email: true also emails it)
+ *    agreement_void      withdraws an unsigned agreement
+ *    agreement_pdf       a short-lived link to the agreement as sent or the sealed PDF */
+export async function handleAgreement(ports: ContractPorts, body: Body,
+  by: { actor: string; actorId?: string | null; ip?: string | null; ua?: string | null }): Promise<ApiReply> {
+  const ok = (b: Record<string, unknown>): ApiReply => ({ status: 200, body: b })
+  try {
+    switch (body.action) {
+      case 'agreement_preview': {
+        const r = await previewAgreement(ports, { ...((body.terms ?? {}) as Body), otherName: (body.signer as Body | undefined)?.name })
+        return ok(r.ok ? { ok: true, pdf_b64: bytesToB64(r.pdf) } : r)
+      }
+      case 'agreement_send':
+        return ok(await sendAgreement(ports, { terms: (body.terms ?? {}) as Body, signer: (body.signer ?? {}) as { name?: string; email?: string | null },
+          emailLink: body.email_link !== false, ...by }))
+      case 'agreement_link':
+        return ok(await newLink(ports, String(body.signer_id ?? ''), by.actor, body.email === true))
+      case 'agreement_void': {
+        const r = await ports.rpc('contract_void', { p_id: String(body.id ?? ''), p_reason: String(body.reason ?? ''), p_actor: by.actor })
+        return ok(r.error ? { ok: false, reason: r.error.message } : (r.data as Record<string, unknown>))
+      }
+      case 'agreement_pdf': {
+        const b = (await ports.rpc('contract_bundle', { p_id: String(body.id ?? '') })).data as { contract?: { offer_path?: string; final_path?: string | null } } | null
+        const path = body.which === 'final' ? b?.contract?.final_path : b?.contract?.offer_path
+        if (!path) return ok({ ok: false, reason: 'No PDF yet.' })
+        return ok({ ok: true, url: await ports.storage.signedUrl(path, 600) })
+      }
+      default:
+        return { status: 400, body: { ok: false, reason: 'bad request' } }
+    }
   } catch (e) {
     return { status: 500, body: { ok: false, reason: `Something went wrong: ${String(e instanceof Error ? e.message : e).slice(0, 200)}` } }
   }

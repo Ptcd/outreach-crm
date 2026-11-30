@@ -377,18 +377,66 @@ export async function renderRecr(lib: PdfLib, meta: PropertyMeta & { asOf: strin
   return doc.save()
 }
 
+/** A work agreement (0341): plain numbered sections and a signature block for each side. */
+export type AgreementDoc = {
+  title: string; draftDate: string; intro: string; sections: { heading: string; text: string }[]
+  ourRole: string; otherRole: string; buyerName: string; otherName: string
+}
+export async function renderAgreement(lib: PdfLib, d: AgreementDoc,
+  opts: { ours?: SignatureMark | null; others?: (SignatureMark | null)[]; watermark?: string } = {}): Promise<Uint8Array> {
+  const doc = await lib.PDFDocument.create()
+  const f = await fonts(doc, lib)
+  const w = flow(lib, doc, f, safeText(d.title))
+  w.text(d.title.toUpperCase(), { size: 15, bold: true, gap: 4 })
+  w.text(d.draftDate, { size: 10.5, gray: true, gap: 10 })
+  w.text(d.intro, { size: 10.5, gap: 10 })
+  d.sections.forEach((s, i) => {
+    w.ensure(40)
+    w.text(`${i + 1}. ${s.heading}`, { size: 10.5, bold: true, gap: 2 })
+    w.text(s.text, { size: 10.5, gap: 9 })
+  })
+  const others = opts.others?.length ? opts.others : [null]
+  w.y -= 6
+  w.ensure(30 + 72 * (1 + others.length))       // the signatures stay together on one page
+  w.text('SIGNATURES', { size: 10.5, bold: true, gap: 6 })
+  const block = async (role: string, m: SignatureMark | null | undefined, printed: string) => {
+    w.ensure(72)
+    w.text(role, { size: 10.5, bold: true, gap: 24 })
+    const y = w.y
+    const black = lib.rgb(0, 0, 0)
+    if (m?.png?.length) {
+      const img = await doc.embedPng(m.png)
+      const k = Math.min(26 / img.height, 250 / img.width)
+      w.page.drawImage(img, { x: 54, y: y + 2, width: img.width * k, height: img.height * k })
+    } else if (m) {
+      w.page.drawText(safeText(m.name), { x: 54, y: y + 5, size: 18, font: f.sig, color: lib.rgb(...INK) })
+    }
+    if (m) w.page.drawText(safeText(m.date), { x: 394, y: y + 5, size: 10.5, font: f.reg, color: lib.rgb(...INK) })
+    w.page.drawLine({ start: { x: 50, y }, end: { x: 350, y }, thickness: 0.7, color: black })
+    w.page.drawLine({ start: { x: 390, y }, end: { x: 540, y }, thickness: 0.7, color: black })
+    w.y = y - 12
+    w.row([{ x: 0, s: m?.printName || printed }, { x: 340, s: 'Date' }], 9)
+    w.y -= 8
+  }
+  await block(d.ourRole, opts.ours, d.buyerName)
+  for (const o of others) await block(d.otherRole, o, o?.name || d.otherName)
+  w.finish()
+  if (opts.watermark) watermark(lib, doc.getPages(), f.bold, opts.watermark)
+  return doc.save()
+}
+
 export type AuditRow = { at: string; who: string; what: string; ip?: string | null; device?: string | null }
 
 /** The electronic signature certificate that ends the sealed PDF. */
 export async function renderCertificate(lib: PdfLib, c: { id: string; title: string; offerSha256: string; recrSha256?: string | null;
-  version: string; rows: AuditRow[] }): Promise<Uint8Array> {
+  version: string; rows: AuditRow[]; docWord?: string }): Promise<Uint8Array> {
   const doc = await lib.PDFDocument.create()
   const f = await fonts(doc, lib)
   const w = flow(lib, doc, f, `Signature certificate - contract ${c.id}`)
   w.text('ELECTRONIC SIGNATURE CERTIFICATE', { size: 13, bold: true, gap: 6 })
   w.text(c.title, { bold: true })
   w.text(`Contract id: ${c.id}`)
-  w.text(`Form: ${c.version}. SHA-256 of the Offer as sent for signature: ${c.offerSha256}`)
+  w.text(`Form: ${c.version}. SHA-256 of the ${c.docWord ?? 'Offer'} as sent for signature: ${c.offerSha256}`)
   if (c.recrSha256) w.text(`SHA-256 of the Real Estate Condition Report as completed by the seller: ${c.recrSha256}`)
   w.text('Each signer agreed to use electronic records and signatures (Wis. Stat. ch. 137; 15 U.S.C. 7001) before signing, '
     + 'adopted the signature shown, and was given a copy of the signed documents. The events below were recorded by the system '

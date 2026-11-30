@@ -61,3 +61,8 @@ verify_jwt = false
 [functions.line-release]
 # pg_cron calls it with the cron secret (0326); the function checks that itself
 verify_jwt = false
+
+# A work agreement (0341): the company signs with its kept signature and the other party gets a private signing link.
+# Called by an owner login or by the desk through public.agreement_send with the shared secret; the function checks.
+[functions.agreement]
+verify_jwt = false

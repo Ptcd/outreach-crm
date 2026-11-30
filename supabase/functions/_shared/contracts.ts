@@ -4,7 +4,7 @@
 // moves bytes. Ports keep it testable: rpc, storage, pdf-lib, a notifier, the clock.
 import type { Rpc } from './sending.ts'
 import {
-  fillWb11, mergePdfs, pngFromDataUrl, renderCertificate, renderRecr, sha256Hex,
+  fillWb11, mergePdfs, pngFromDataUrl, renderAgreement, renderCertificate, renderRecr, sha256Hex,
   type AuditRow, type PdfLib, type SignatureMark, type Wb11Terms,
 } from './contractPdf.ts'
 import { recrProblems, type RecrAnswers } from './recr.ts'
@@ -398,6 +398,137 @@ export async function sendOffer(ports: ContractPorts, x: {
 
 export const signUrl = (appUrl: string, token: string) => `${appUrl.replace(/\/$/, '')}/sign/${token}`
 
+// ------------------------------------------------------------------ Work agreement (0341): a contract with no card
+// Colin 2026-11-30: "Write a contract for installing lvp and quarter round ... Sign for me company name welivewi llc
+// ... and send email to esign". The company signs with the name and signature it keeps for offers; the other party
+// gets the same private link, consent, signature, sealed PDF and certificate a seller gets. No card, deal or alert.
+
+export const AGREEMENT_FORM = 'Work agreement'
+export type AgreementTerms = {
+  kind: 'agreement'; title: string; draftDate: string; where: string
+  buyerName: string; buyerSigner?: string; buyerSignerTitle?: string; buyerEmail?: string; buyerAddress?: string; sentBy?: string
+  ourRole: string; otherRole: string; otherName: string
+  intro: string; facts: { label: string; value: string }[]; sections: { heading: string; text: string }[]
+}
+export type AgreementParty = { buyer_name: string; signer_name: string; signer_title: string; buyer_email: string | null
+  buyer_address: string | null; signature_png: string | null }
+export const isAgreement = (t: unknown): t is AgreementTerms => (t as { kind?: string } | null)?.kind === 'agreement'
+const asWb = (t: AgreementTerms) => t as unknown as Wb11Terms   // the name, signer and email fields are spelled the same
+
+/** What was asked for + the company's standing name and signer -> the terms the PDF and the page take. */
+export function checkAgreement(raw: Record<string, unknown>, party: AgreementParty, now: Date): { terms: AgreementTerms; problems: string[] } {
+  const list = <T,>(v: unknown, f: (x: Record<string, unknown>) => T) => (Array.isArray(v) ? v : []).map((x) => f((x ?? {}) as Record<string, unknown>))
+  const ourRole = str(raw.ourRole, 30).trim() || 'Owner'
+  const otherRole = str(raw.otherRole, 30).trim() || 'Contractor'
+  const otherName = str(raw.otherName, 120).trim()
+  const terms: AgreementTerms = {
+    kind: 'agreement', title: str(raw.title, 90).trim(), draftDate: longDate(now), where: str(raw.where, 160).trim(),
+    buyerName: party.buyer_name, buyerSigner: party.signer_name || undefined, buyerSignerTitle: party.signer_title || undefined,
+    buyerEmail: party.buyer_email ?? undefined, buyerAddress: party.buyer_address ?? undefined, sentBy: str(raw.sentBy, 80).trim() || undefined,
+    ourRole, otherRole, otherName,
+    intro: `This agreement is made on ${longDate(now)} between ${party.buyer_name} ("${ourRole}")${party.buyer_address ? `, ${party.buyer_address},` : ''} and ${otherName} ("${otherRole}").`,
+    facts: list(raw.facts, (x) => ({ label: str(x.label, 30).trim(), value: str(x.value, 200).trim() })).filter((x) => x.label && x.value).slice(0, 6),
+    sections: list(raw.sections, (x) => ({ heading: str(x.heading, 80).trim(), text: str(x.text, 3000).trim() })).filter((x) => x.heading && x.text),
+  }
+  const p: string[] = []
+  if (!terms.title) p.push('Give the agreement a title.')
+  if (!terms.where) p.push('Say where the work is.')
+  if (!otherName) p.push("Add the other party's name.")
+  if (terms.sections.length < 1 || terms.sections.length > 25) p.push('Write the agreement: 1 to 25 sections, each with a heading and its words.')
+  return { terms, problems: p }
+}
+
+/** The email that carries the other party's private signing link. */
+export function agreementLinkMail(t: AgreementTerms, to: { name: string; email: string }, url: string, goodUntil: Date): OutMail {
+  const lines = [
+    `Hi ${first(to.name)},`,
+    `Here is the ${t.title.toLowerCase()} for ${t.where}. ${t.buyerName} has already signed it.`,
+    'You can read it, download it and sign it on your phone or computer. No account and no app: the button below is your own private link.',
+    `The link is good until ${longDate(goodUntil)}.`,
+  ]
+  const foot = `${senderLine(asWb(t))}. Questions? Just reply to this email.`
+  return {
+    to: to.email.trim(), subject: `${t.title}: review and sign`, fromName: mailFromName(asWb(t)), replyTo: t.buyerEmail,
+    text: [...lines.slice(0, 3), `Open the agreement: ${url}`, lines[3], '', foot].join('\n\n'),
+    html: shell(t.title, lines, { label: 'Review and sign', url }, foot),
+  }
+}
+
+/** The email that carries the signed agreement to a party once everyone has signed. */
+export function agreementSignedMail(t: AgreementTerms, to: { name: string; email: string }, pdf: Uint8Array): OutMail {
+  const lines = [
+    `Hi ${first(to.name)},`,
+    `Everyone has signed the ${t.title.toLowerCase()} for ${t.where}. Your copy is attached: the signed agreement and the signature certificate, in one PDF.`,
+  ]
+  const foot = `${senderLine(asWb(t))}. Questions? Just reply to this email.`
+  return {
+    to: to.email.trim(), subject: `Signed: ${t.title}`, fromName: mailFromName(asWb(t)), replyTo: t.buyerEmail,
+    text: [...lines, '', foot].join('\n\n'), html: shell(`Signed: ${t.title}`, lines, null, foot),
+    attachments: [{ filename: `Signed - ${t.title.replace(/[^A-Za-z0-9 .#-]/g, '')}.pdf`, contentType: 'application/pdf', bytes: pdf }],
+  }
+}
+
+const agreementParty = async (ports: ContractPorts): Promise<AgreementParty | null> =>
+  ((await ports.rpc('agreement_party', {})).data as AgreementParty | null) ?? null
+
+export async function previewAgreement(ports: ContractPorts, raw: Record<string, unknown>): Promise<Result<{ pdf: Uint8Array }>> {
+  const now = (ports.now ?? (() => new Date()))()
+  const party = await agreementParty(ports)
+  if (!party) return { ok: false, reason: 'The company name and signer are missing (the offer standards).' }
+  const { terms, problems } = checkAgreement(raw, party, now)
+  if (problems.length) return { ok: false, reason: problems.join(' ') }
+  const pdf = await renderAgreement(ports.lib, terms, { ours: buyerMark(asWb(terms), centralDate(now), pngFromDataUrl(party.signature_png)),
+    watermark: 'PREVIEW - NOT FOR SIGNATURE' })
+  return { ok: true, pdf }
+}
+
+/** The company signs with its kept signature and the agreement goes to the other party's inbox. */
+export async function sendAgreement(ports: ContractPorts, x: {
+  terms: Record<string, unknown>; signer: { name?: string; email?: string | null }; emailLink?: boolean
+  actor: string; actorId?: string | null; ip?: string | null; ua?: string | null
+}): Promise<Result<{ id: string; link: { name: string; url: string; emailed_to?: string; email_error?: string } }>> {
+  const now = (ports.now ?? (() => new Date()))()
+  const party = await agreementParty(ports)
+  if (!party) return { ok: false, reason: 'The company name and signer are missing (the offer standards).' }
+  const name = str(x.signer?.name, 120).trim()
+  const email = str(x.signer?.email, 120).trim() || null
+  const { terms, problems } = checkAgreement({ ...x.terms, otherName: name }, party, now)
+  if (x.emailLink !== false) {
+    if (!isEmail(email)) problems.push("Add the other party's email: the agreement is emailed to them.")
+    if (!ports.mail) problems.push('Email is not set up, so the agreement cannot be emailed.')
+  }
+  if (problems.length) return { ok: false, reason: problems.join(' ') }
+  const id = crypto.randomUUID()
+  const png = pngFromDataUrl(party.signature_png)
+  let sigPath: string | null = null
+  if (png) {
+    sigPath = `${id}/buyer.png`
+    await ports.storage.put(sigPath, png, 'image/png')
+  }
+  const bytes = await renderAgreement(ports.lib, terms, { ours: buyerMark(asWb(terms), centralDate(now), png) })
+  const offerPath = `${id}/agreement.pdf`
+  const offerSha = await sha256Hex(bytes)
+  await ports.storage.put(offerPath, bytes, 'application/pdf')
+  const token = newToken()
+  const expires = new Date(now.getTime() + LINK_DAYS * 86_400_000)
+  const r = await ports.rpc('contract_create', {
+    p_lead_id: null, p_form: AGREEMENT_FORM, p_terms: terms, p_include_recr: false, p_buyer_name: terms.buyerName,
+    p_buyer_signature_path: sigPath, p_offer_path: offerPath, p_offer_sha256: offerSha,
+    p_signers: [{ position: 1, name, email, phone: null, token_hash: await hashToken(token) }],
+    p_actor: x.actor, p_actor_id: x.actorId ?? null, p_ip: x.ip ?? null, p_ua: x.ua ?? null, p_expires: expires.toISOString(),
+    p_now: now.toISOString(), p_id: id,
+  })
+  const d = r.data as { ok: boolean; reason?: string; signers?: { id: string; position: number }[] } | null
+  if (r.error || !d?.ok) return { ok: false, reason: r.error?.message ?? d?.reason ?? 'could not save the agreement' }
+  const link: { name: string; url: string; emailed_to?: string; email_error?: string } = { name, url: signUrl(ports.appUrl, token) }
+  if (x.emailLink !== false && isEmail(email)) {
+    const m = await mailAndLog(ports, agreementLinkMail(terms, { name, email: email! }, link.url, expires),
+      { id, signerId: d.signers?.[0]?.id ?? null, what: 'link', actor: x.actor, now })
+    if (m.ok) link.emailed_to = m.to; else link.email_error = m.reason
+  }
+  return { ok: true, id, link }
+}
+
 export async function newLink(ports: ContractPorts, signerId: string, actor: string, email = false):
   Promise<Result<{ url: string; emailed_to?: string; email_error?: string }>> {
   const now = (ports.now ?? (() => new Date()))()
@@ -411,8 +542,10 @@ export async function newLink(ports: ContractPorts, signerId: string, actor: str
   const b = (await ports.rpc('contract_bundle', { p_id: d.contract_id })).data as Bundle | null
   const sg = b?.signers.find((x) => x.id === signerId)
   if (!b || !sg || !isEmail(sg.email)) return { ok: true, url, email_error: 'no email address for this seller' }
-  const m = await mailAndLog(ports, linkMail(b.contract.terms, { name: sg.name, email: sg.email! }, url),
-    { id: b.contract.id, signerId, what: 'link', actor, now })
+  const to = { name: sg.name, email: sg.email! }
+  const mail = isAgreement(b.contract.terms)
+    ? agreementLinkMail(b.contract.terms, to, url, new Date(now.getTime() + LINK_DAYS * 86_400_000)) : linkMail(b.contract.terms, to, url)
+  const m = await mailAndLog(ports, mail, { id: b.contract.id, signerId, what: 'link', actor, now })
   return m.ok ? { ok: true, url, emailed_to: m.to } : { ok: true, url, email_error: m.reason }
 }
 
@@ -433,8 +566,8 @@ export async function openForSigner(ports: ContractPorts, token: string, ip?: st
     ...(d as unknown as OpenView),
     offer_url: await ports.storage.signedUrl(String(d.offer_path), 3600),
     final_url: d.final_path ? await ports.storage.signedUrl(String(d.final_path), 3600) : null,
-    offer_download_url: await ports.storage.signedUrl(String(d.offer_path), 3600, 'Offer to purchase.pdf'),
-    final_download_url: d.final_path ? await ports.storage.signedUrl(String(d.final_path), 3600, 'Signed offer.pdf') : null,
+    offer_download_url: await ports.storage.signedUrl(String(d.offer_path), 3600, isAgreement(d.terms) ? 'Agreement.pdf' : 'Offer to purchase.pdf'),
+    final_download_url: d.final_path ? await ports.storage.signedUrl(String(d.final_path), 3600, isAgreement(d.terms) ? 'Signed agreement.pdf' : 'Signed offer.pdf') : null,
   }
   delete (view as Record<string, unknown>).offer_path
   delete (view as Record<string, unknown>).final_path
@@ -468,11 +601,12 @@ export async function signAsSeller(ports: ContractPorts, x: {
   if (!d.all_signed) return { ok: true, allSigned: false, sealed: false, finalUrl: null, finalDownloadUrl: null, copies: [] }
   const s = await seal(ports, d.contract_id!)
   return { ok: true, allSigned: true, sealed: s.ok, finalUrl: s.ok ? await ports.storage.signedUrl(s.path, 3600) : null,
-    finalDownloadUrl: s.ok ? await ports.storage.signedUrl(s.path, 3600, 'Signed offer.pdf') : null, copies: s.ok ? s.copies : [] }
+    finalDownloadUrl: s.ok ? await ports.storage.signedUrl(s.path, 3600, s.agreement ? 'Signed agreement.pdf' : 'Signed offer.pdf') : null,
+    copies: s.ok ? s.copies : [] }
 }
 
 type Bundle = {
-  contract: { id: string; lead_id: string; form: string; status: string; terms: Wb11Terms; include_recr: boolean; recr: RecrAnswers | null
+  contract: { id: string; lead_id: string | null; form: string; status: string; terms: Wb11Terms; include_recr: boolean; recr: RecrAnswers | null
     buyer_name: string; buyer_signature_path: string | null; buyer_signed_at: string; offer_sha256: string; final_path: string | null }
   lead: { owner_name: string; property_address: string | null }
   signers: { id: string; position: number; name: string; email: string | null; signed_at: string | null; signed_name: string | null; signature_path: string | null }[]
@@ -491,12 +625,13 @@ const WHAT: Record<string, string> = {
 }
 
 /** Build the sealed PDF from what was signed, store it, and close the loop. Safe to retry. */
-export async function seal(ports: ContractPorts, contractId: string): Promise<{ ok: true; path: string; copies: string[] } | { ok: false; reason: string }> {
+export async function seal(ports: ContractPorts, contractId: string): Promise<{ ok: true; path: string; copies: string[]; agreement?: boolean } | { ok: false; reason: string }> {
   const now = (ports.now ?? (() => new Date()))()
   const r = await ports.rpc('contract_bundle', { p_id: contractId })
   const b = r.data as Bundle | null
   if (r.error || !b?.contract) return { ok: false, reason: r.error?.message ?? 'no such contract' }
   const c = b.contract
+  if (isAgreement(c.terms)) return sealAgreement(ports, b, c.terms, now)
   if (c.status === 'signed' && c.final_path) return { ok: true, path: c.final_path, copies: [] }
   if (b.signers.some((s) => !s.signed_at)) return { ok: false, reason: 'not everyone has signed' }
   const img = async (p: string | null) => (p ? await ports.storage.get(p) : null)
@@ -554,4 +689,56 @@ export async function seal(ports: ContractPorts, contractId: string): Promise<{ 
       url: `${(ports.teamUrl ?? ports.appUrl).replace(/\/$/, '')}/lead/${c.lead_id}`, tag: `contract-${c.id}` }).catch(() => undefined)
   }
   return { ok: true, path, copies }
+}
+
+const AGREEMENT_WHAT: Record<string, string> = {
+  created: 'Signing link created',
+  link_new: 'A new signing link replaced the old one',
+  opened: 'Opened the signing link',
+  consented: 'Agreed to use electronic records and signatures',
+  signed: 'Signed the agreement',
+  emailed: 'Copy emailed',
+}
+
+/** Seal a work agreement (0341): the agreement with both signatures and the certificate. No card, deal or team alert. */
+async function sealAgreement(ports: ContractPorts, b: Bundle, t: AgreementTerms, now: Date):
+  Promise<{ ok: true; path: string; copies: string[]; agreement: boolean } | { ok: false; reason: string }> {
+  const c = b.contract
+  if (c.status === 'signed' && c.final_path) return { ok: true, path: c.final_path, copies: [], agreement: true }
+  if (b.signers.some((s) => !s.signed_at)) return { ok: false, reason: 'not everyone has signed' }
+  const img = async (p: string | null) => (p ? await ports.storage.get(p) : null)
+  const ours = buyerMark(asWb(t), centralDate(new Date(c.buyer_signed_at)), await img(c.buyer_signature_path))
+  const others: SignatureMark[] = []
+  for (const s of b.signers) others.push({ name: s.signed_name || s.name, date: centralDate(new Date(s.signed_at!)), png: await img(s.signature_path) })
+  const doc = await renderAgreement(ports.lib, t, { ours, others })
+  const rows: AuditRow[] = b.events.filter((e) => e.kind === 'buyer_signed' || AGREEMENT_WHAT[e.kind]).map((e) => ({
+    at: centralStamp(new Date(e.at)), who: e.kind === 'buyer_signed' ? c.buyer_name : e.actor,
+    what: e.kind === 'buyer_signed'
+      ? `Signed the agreement as ${t.ourRole} with the name and signature ${t.buyerSigner ?? c.buyer_name} keeps on file; sent for signature by ${e.actor}`
+      : AGREEMENT_WHAT[e.kind] + (e.kind === 'signed' && e.detail?.typed_name ? ` as "${e.detail.typed_name}"` : ''),
+    ip: e.ip, device: e.user_agent,
+  }))
+  const copyTo = [...b.signers.filter((g) => isEmail(g.email)).map((g) => ({ name: g.signed_name || g.name, email: g.email!.trim(), signerId: g.id as string | null })),
+    ...(isEmail(t.buyerEmail) ? [{ name: t.buyerSigner || c.buyer_name, email: t.buyerEmail!.trim(), signerId: null }] : [])]
+    .filter((x, i, all) => all.findIndex((y) => y.email.toLowerCase() === x.email.toLowerCase()) === i)
+  rows.push({ at: centralStamp(now), who: 'WPIE', what: ports.mail && copyTo.length
+    ? `Sealed this PDF. A copy is emailed to ${copyTo.map((x) => x.email).join(', ')} and stays available at the signing link`
+    : 'Sealed this PDF. A copy is available at the signing link' })
+  const cert = await renderCertificate(ports.lib, { id: c.id, title: `${t.title} for ${t.where}`, offerSha256: c.offer_sha256,
+    version: c.form, rows, docWord: 'agreement' })
+  const final = await mergePdfs(ports.lib, [doc, cert])
+  const sha = await sha256Hex(final)
+  const path = `${c.id}/signed-${sha.slice(0, 12)}.pdf`
+  await ports.storage.put(path, final, 'application/pdf')
+  const done = await ports.rpc('contract_sealed', { p_id: c.id, p_final_path: path, p_final_sha256: sha, p_now: now.toISOString() })
+  const dd = done.data as { ok: boolean; reason?: string; already?: boolean } | null
+  if (done.error || !dd?.ok) return { ok: false, reason: done.error?.message ?? dd?.reason ?? 'could not finish' }
+  const copies: string[] = []
+  if (!dd.already && ports.mail) {
+    for (const to of copyTo) {
+      const m = await mailAndLog(ports, agreementSignedMail(t, to, final), { id: c.id, signerId: to.signerId, what: 'signed', actor: 'WPIE', now })
+      if (m.ok) copies.push(m.to)
+    }
+  }
+  return { ok: true, path, copies, agreement: true }
 }

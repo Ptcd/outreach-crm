@@ -14,7 +14,10 @@ type View = {
   contract_id: string; status: string; form: string; include_recr: boolean; recr: RecrAnswers | null; buyer_name: string
   terms: { street: string; muniName: string; county: string; price: number; earnestMoney: number; earnestHolder: string; closing: string
     bindingDeadline: string; inspection: boolean; inspectionDays?: number; proofOfFundsDays?: number; included?: string; additional?: string
-    buyerSigner?: string; buyerPhone?: string; earnestDays?: number; sentBy?: string }
+    buyerSigner?: string; buyerPhone?: string; earnestDays?: number; sentBy?: string
+    // a work agreement (0341): no price, closing or report; a title, where the work is, the facts and the words
+    kind?: string; title?: string; where?: string; intro?: string; otherRole?: string
+    facts?: { label: string; value: string }[]; sections?: { heading: string; text: string }[] }
   signer: { name: string; position: number; signed_at: string | null }
   others: { name: string; signed: boolean }[]; offer_url: string; final_url: string | null
   offer_download_url?: string; final_download_url?: string | null
@@ -65,29 +68,34 @@ export default function SignContract() {
   // the person who sent it (a caller's own name when they sent it); before the offer loads, nobody is named
   const who = view?.terms.sentBy ?? view?.terms.buyerSigner ?? view?.buyer_name ?? ''
   const phone = view?.terms.buyerPhone ?? '(262) 999-6513'
+  // a work agreement is not an offer and is not about a seller: its own title, and no seller phone line on it
+  const agreement = view?.terms.kind === 'agreement'
+  useEffect(() => { if (agreement) document.title = `${view?.terms.title ?? 'Agreement'} | WeLiveWI` }, [agreement, view?.terms.title])
   return (
     <div className="min-h-dvh bg-gradient-to-b from-[hsl(245_60%_97%)] to-background text-base">
       <header className="sticky top-0 z-20 border-b border-border/60 bg-card/90 backdrop-blur">
         <div className="mx-auto flex max-w-xl items-center gap-3 px-4 py-2.5">
           <img src="/icon.svg" alt="" className="h-8 w-8" />
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold">Offer to purchase</p>
+            <p className="truncate text-sm font-semibold">{agreement ? view?.terms.title ?? 'Agreement' : 'Offer to purchase'}</p>
             <p className="truncate text-xs text-muted-foreground">{view ? `Sent by ${[who, view.buyer_name].filter((x, i, all) => x && all.indexOf(x) === i).join(', ')}` : 'WeLiveWI'}</p>
           </div>
-          <a href={`tel:${phone.replace(/\D/g, '')}`} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-sm font-semibold">
-            <Phone className="h-4 w-4" aria-hidden /><span className="hidden sm:inline">{phone}</span><span className="sm:hidden">Call</span>
-          </a>
+          {!agreement && (
+            <a href={`tel:${phone.replace(/\D/g, '')}`} className="inline-flex h-10 items-center gap-1.5 rounded-full border border-border bg-card px-3 text-sm font-semibold">
+              <Phone className="h-4 w-4" aria-hidden /><span className="hidden sm:inline">{phone}</span><span className="sm:hidden">Call</span>
+            </a>
+          )}
         </div>
       </header>
       <main className="mx-auto max-w-xl px-4 pb-32 pt-4">
-        {!view && !error && <p className="flex items-center gap-2 py-10 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Opening your offer...</p>}
+        {!view && !error && <p className="flex items-center gap-2 py-10 text-muted-foreground"><Loader2 className="h-5 w-5 animate-spin" />Opening...</p>}
         {error && (
           <div className="rounded-2xl border border-rose-200 bg-rose-50 p-4 text-rose-900">
             <p className="font-semibold">{error}</p>
             <p className="mt-1 text-sm">Call or text us at {phone} and we will send a fresh link.</p>
           </div>
         )}
-        {view && <Signing view={view} token={token} who={who} phone={phone} />}
+        {view && (agreement ? <AgreementSigning view={view} token={token} who={who} /> : <Signing view={view} token={token} who={who} phone={phone} />)}
       </main>
     </div>
   )
@@ -350,6 +358,159 @@ function Finished({ view, done, who, phone }: { view: View; done: Done | null; w
       )}
       <p className="text-sm text-muted-foreground">Questions? Call or text {firstName(who)} at <a className="font-semibold text-foreground underline" href={`tel:${phone.replace(/\D/g, '')}`}>{phone}</a>.</p>
     </section>
+  )
+}
+
+/** A work agreement (0341): read it, then sign. Two steps, the same signature box a seller gets. */
+function AgreementSigning({ view, token, who }: { view: View; token: string; who: string }) {
+  const t = view.terms
+  const steps: Step[] = ['review', 'sign']
+  const [at, setAt] = useState(0)
+  const [consent, setConsent] = useState(false)
+  const [agree, setAgree] = useState(false)
+  const [name, setName] = useState(view.signer.name)
+  const [sig, setSig] = useState<string | null>(null)
+  const [mode, setMode] = useState<'draw' | 'type'>('draw')
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [done, setDone] = useState<Done | null>(null)
+  useEffect(() => { window.scrollTo?.({ top: 0 }) }, [at, done])
+
+  const finalUrl = done?.finalUrl ?? view.final_url
+  if (view.signer.signed_at || done) {
+    return (
+      <section className="offer-step space-y-4 rounded-3xl border border-border/70 bg-card p-6 text-center shadow-[var(--shadow-lift)]">
+        <span className="offer-pop mx-auto grid h-20 w-20 place-items-center rounded-full bg-emerald-100 text-emerald-700">
+          <Check className="h-11 w-11" aria-hidden />
+        </span>
+        <h1 className="text-2xl font-bold tracking-tight">Signed. Thank you, {firstName(view.signer.name)}.</h1>
+        {finalUrl ? (
+          <>
+            <p>Both sides have signed. Here is your copy.</p>
+            <div className="grid gap-2">
+              <a href={done?.finalDownloadUrl ?? view.final_download_url ?? finalUrl} target="_blank" rel="noreferrer" download
+                className="inline-flex h-14 items-center justify-center gap-2 whitespace-nowrap rounded-xl bg-gradient-to-b from-[hsl(245_80%_62%)] to-primary px-4 text-lg font-semibold text-primary-foreground shadow-[var(--shadow-soft)]">
+                <Download className="h-5 w-5 shrink-0" aria-hidden />Download signed PDF
+              </a>
+              <a href={finalUrl} target="_blank" rel="noreferrer" className="inline-flex h-12 items-center justify-center rounded-xl border border-border px-5 font-semibold">Open it in the browser</a>
+            </div>
+            {done && done.copies.length > 0 && <p className="text-sm text-muted-foreground">A copy was also emailed to {done.copies.join(' and ')}.</p>}
+          </>
+        ) : <p>Finishing up. Keep this link: your signed copy will be here, and emailed.</p>}
+        <p className="text-sm text-muted-foreground">Questions? Reply to the email this link came in.</p>
+      </section>
+    )
+  }
+
+  const sign = async () => {
+    setBusy(true)
+    setMsg(null)
+    const r = await api.contractSign({ action: 'sign', token, consent, name, signature: mode === 'draw' ? sig : null, recr: null })
+    setBusy(false)
+    if (!r.ok) { setMsg(r.reason ?? 'Could not sign. Try again.'); return }
+    setDone({ allSigned: Boolean(r.allSigned), finalUrl: (r.finalUrl as string | null) ?? null,
+      finalDownloadUrl: (r.finalDownloadUrl as string | null) ?? null, copies: (r.copies as string[] | undefined) ?? [] })
+  }
+
+  return (
+    <>
+      <Steps steps={steps} at={at} />
+      {steps[at] === 'review' && (
+        <div className="offer-step space-y-4">
+          <section className="overflow-hidden rounded-3xl border border-border/70 bg-card shadow-[var(--shadow-lift)]">
+            <div className="bg-gradient-to-br from-[hsl(245_80%_62%)] to-primary px-5 pb-5 pt-4 text-primary-foreground">
+              <p className="text-sm opacity-90">Hi {firstName(view.signer.name)}, {view.buyer_name} has signed this and asks you to sign</p>
+              <h1 className="mt-0.5 text-2xl font-bold leading-tight tracking-tight">{t.title}</h1>
+              <p className="mt-1 text-sm opacity-90">{t.where}</p>
+            </div>
+            <div className="divide-y divide-border/60 px-5 py-1">
+              {(t.facts ?? []).map((f) => <Fact key={f.label} icon={<Check className="h-4.5 w-4.5" aria-hidden />} label={f.label}>{f.value}</Fact>)}
+            </div>
+          </section>
+
+          <section className="rounded-3xl border border-border/70 bg-card p-5">
+            <h2 className="font-semibold">The agreement, word for word</h2>
+            <div className="mt-3 space-y-3 text-sm leading-relaxed">
+              <p>{t.intro}</p>
+              {(t.sections ?? []).map((s, i) => <p key={s.heading}><span className="font-semibold">{i + 1}. {s.heading}.</span> {s.text}</p>)}
+            </div>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <a href={view.offer_url} target="_blank" rel="noreferrer"
+                className="inline-flex h-12 items-center gap-2 rounded-xl border border-border bg-card px-4 font-semibold shadow-[var(--shadow-soft)] hover:border-primary/40">
+                <FileText className="h-4.5 w-4.5" aria-hidden />Read it as a PDF
+              </a>
+              <a href={view.offer_download_url ?? view.offer_url} target="_blank" rel="noreferrer" download
+                className="inline-flex h-12 items-center gap-2 rounded-xl border border-border bg-card px-4 font-semibold shadow-[var(--shadow-soft)] hover:border-primary/40">
+                <Download className="h-4.5 w-4.5" aria-hidden />Download
+              </a>
+            </div>
+          </section>
+          <p className="flex items-center justify-center gap-1.5 text-xs text-muted-foreground"><Lock className="h-3.5 w-3.5" aria-hidden />Private link. Nothing is signed until the last step.</p>
+          <Bar>
+            <Button className="h-14 flex-1 text-lg" onClick={() => setAt(1)}>Continue<ArrowRight className="h-5 w-5" aria-hidden /></Button>
+          </Bar>
+        </div>
+      )}
+
+      {steps[at] === 'sign' && (
+        <div className="offer-step space-y-4">
+          <section className="rounded-3xl border border-border/70 bg-card p-5">
+            <h2 className="text-lg font-semibold">Sign the agreement</h2>
+            <p className="mt-0.5 text-sm text-muted-foreground">{t.title}, {t.where}.</p>
+            <label className="mt-4 block text-sm font-semibold">Your full legal name
+              <Input value={name} onChange={(e) => setName(e.target.value)} className="mt-1.5 h-12 text-base" autoComplete="name" />
+            </label>
+            <div className="mt-4">
+              <div className="mb-2 inline-flex rounded-xl bg-muted p-1" role="tablist" aria-label="How to sign">
+                {(['draw', 'type'] as const).map((m) => (
+                  <button key={m} type="button" role="tab" aria-selected={mode === m} onClick={() => setMode(m)}
+                    className={cn('h-9 rounded-lg px-4 text-sm font-semibold transition-colors', mode === m ? 'bg-card shadow-[var(--shadow-soft)]' : 'text-muted-foreground')}>
+                    {m === 'draw' ? 'Draw it' : 'Type it'}
+                  </button>
+                ))}
+              </div>
+              {mode === 'draw' ? <SignaturePad onChange={setSig} label="Sign with your finger" /> : (
+                <div className="grid h-36 place-items-center rounded-md border-2 border-dashed bg-white px-3">
+                  <span className="max-w-full truncate text-4xl text-[#0d1a73]" style={{ fontFamily: '"Times New Roman", Times, serif', fontStyle: 'italic', fontWeight: 700 }}>
+                    {name.trim() || 'Your name'}
+                  </span>
+                </div>
+              )}
+            </div>
+            <div className="mt-3 flex items-center justify-between rounded-xl bg-muted px-3 py-2.5 text-sm">
+              <span className="text-muted-foreground">Date</span><span className="font-semibold">{today()}</span>
+            </div>
+          </section>
+
+          <section className="space-y-3 rounded-3xl border border-border/70 bg-card p-5">
+            <label className="flex items-start gap-3">
+              <input type="checkbox" className="mt-1 h-6 w-6 shrink-0 accent-[hsl(245_72%_57%)]" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+              <span>I agree to use electronic records and signatures for this agreement.</span>
+            </label>
+            <details className="ml-9 text-sm text-muted-foreground">
+              <summary className="cursor-pointer font-medium text-foreground">What that means</summary>
+              <p className="mt-1">
+                You can sign this agreement on this page instead of on paper. Your electronic signature means the same as signing by hand
+                (Wisconsin Statutes chapter 137). You can ask {firstName(who)} for a paper copy at any time, at no cost, and you can choose to sign
+                on paper instead: just do not sign here and tell {firstName(who)}. You need a device that can open a PDF; you will get the signed
+                PDF on this page and by email.
+              </p>
+            </details>
+            <label className="flex items-start gap-3">
+              <input type="checkbox" className="mt-1 h-6 w-6 shrink-0 accent-[hsl(245_72%_57%)]" checked={agree} onChange={(e) => setAgree(e.target.checked)} />
+              <span>I have read the agreement. I accept it and sign it as {t.otherRole ?? 'Contractor'}.</span>
+            </label>
+            {msg && <p role="alert" className="rounded-xl bg-rose-50 p-3 text-sm text-rose-800">{msg}</p>}
+          </section>
+          <Bar>
+            <Button variant="outline" className="h-14" disabled={busy} onClick={() => setAt(0)}><ArrowLeft className="h-5 w-5" aria-hidden />Back</Button>
+            <Button className="h-14 flex-1 text-lg" disabled={busy || !consent || !agree || !name.trim()} onClick={() => void sign()}>
+              {busy ? <><Loader2 className="h-5 w-5 animate-spin" />Signing...</> : 'Sign the agreement'}
+            </Button>
+          </Bar>
+        </div>
+      )}
+    </>
   )
 }
 
