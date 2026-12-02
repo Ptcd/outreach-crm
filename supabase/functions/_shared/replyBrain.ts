@@ -6,9 +6,8 @@
 // Every word list, regex and fixed line comes from WPIE (replyBrain.generated.ts and
 // replyRules.generated.ts, written by WPIE tools/export_reply_prompt.py --app-dir).
 // The routine set is deliberately narrow; anything else goes to Colin:
-//   removal (STOP / plain-language / hostile)  -> the phone is suppressed at once; a
-//                                                 confirmation line (none for a bare
-//                                                 carrier keyword, Twilio answers those)
+//   removal (STOP / plain-language / hostile)  -> the phone is suppressed at once and nothing is
+//                                                 written back (Colin 2026-12-02: go silent)
 //   wrong number, sold, who-is-this (first reply), bot question, not interested
 //   (the exit question, then the close line on a second no)
 import * as B from './replyBrain.generated.ts'
@@ -152,29 +151,32 @@ function decideBase(ctx: ReplyContext): Decision {
   const first = ctx.priorInbound.length === 0
 
   // 1. Removal, always honoured (wpie/sms/webhooks.is_opt_out, the one opt-out list).
+  // A removal is SILENT (Colin 2026-12-02: "Never reply to the dnc ones just go silent"): the phone is blocked and
+  // nothing is written back, not a "you won't hear from me again", in any language. The database refuses a reply on
+  // a removal too (0348). The only words a stop ever gets are the phone company's own, on a carrier keyword.
   // Someone else's stop on the owner's phone: this phone is blocked for good, the card stays open (outcome
   // wrong_number: data_fix, WPIE plans the owner's next number). Never the owner's other phones, never a closed card.
   if ((intent === 'opt_out' || intent === 'hostile') && saysWrongPerson(text)) {
-    return { intent: 'wrong_number', kind: 'removal', removal: true, reply: isCarrierKeyword(text) ? null : spanish ? B.ES_DNC_LINE : B.DNC_LINE,
+    return { intent: 'wrong_number', kind: 'removal', removal: true, reply: null,
       outcome: 'wrong_number', note: 'not the owner, asked to stop: this phone only, the card stays open' }
   }
   if (intent === 'opt_out') {
     if (isCarrierKeyword(text)) {
       return { intent, kind: 'removal', removal: true, reply: null, outcome: 'dnc', note: 'carrier keyword; Twilio sends the confirmation' }
     }
-    return { intent, kind: 'removal', removal: true, reply: spanish ? B.ES_DNC_LINE : B.DNC_LINE, outcome: 'dnc', note: 'removal request' }
+    return { intent, kind: 'removal', removal: true, reply: null, outcome: 'dnc', note: 'removal request' }
   }
   if (intent === 'hostile') {
     // Swearing at our number is an answer to the number, not a request to stop (Colin 2026-12-02: "I think the system
     // dnc'd a texter by mistake ... we buy like wholesalers ... cheap cheap cheap"). 432 W Hillcrest St, Ellsworth: a
     // seller who had said "Yes I'll sell it" got $157,700 and wrote "What the fuck you are on crack"; the card was
-    // closed for good and he was sent the removal line. Only when our last text named a dollar figure and they had
+    // closed for good (no removal line was sent; one was drafted). Only when our last text named a dollar figure and they had
     // written before; a stop word, "fuck off" and a threat are opt_out above and still remove.
     if (!first && OUR_NUMBER.test(ctx.lastAgentText ?? '')) {
       return toColin('price_anger', 'angry at our number, did not ask to stop: not a removal')
     }
-    return { intent, kind: 'removal', removal: true, reply: spanish ? B.ES_DNC_LINE : B.HOSTILE_LINE, outcome: 'dnc',
-      note: 'hostile - removal confirmed, no further contact' }
+    return { intent, kind: 'removal', removal: true, reply: null, outcome: 'dnc',
+      note: 'hostile - removed, no further contact' }
   }
 
   // 2. Spanish: only the closing lines are routine; anything else is Colin's.

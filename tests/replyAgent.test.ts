@@ -459,8 +459,8 @@ describe('after the thread is closed', () => {
     tw.inbound.push(text('SMb', '+14145550177', 'No problem, have a good day 😊', NOON))
     const s = await run(tw)
     expect(s.decided.after_close).toBe(1)
-    // The wrong-number STOP got our one goodbye line; the thanks after it gets nothing.
-    expect((await drafts()).map((d) => [d.kind, d.status])).toEqual([['removal', 'would_send'], ['after_close', 'no_reply']])
+    // A removal is silent (0348): the wrong-number STOP gets nothing back, and neither does the thanks after it.
+    expect((await drafts()).map((d) => [d.kind, d.status])).toEqual([['removal', 'no_reply'], ['after_close', 'no_reply']])
     expect(await count('tasks')).toBe(0)
     expect(await count('hot_alerts')).toBe(0)
     expect(tw.sends).toEqual([])
