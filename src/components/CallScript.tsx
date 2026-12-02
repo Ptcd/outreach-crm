@@ -36,7 +36,8 @@ function scriptVars(lead: Lead, facts: CallFacts, caller = 'thalia', messages?: 
   const greeted = greetedName(messages, noName ? '' : lead.owner_name)
   const first = greeted || (noName || ENTITY.test(lead.owner_name) || /^New caller/.test(lead.owner_name) ? '' : title(lead.owner_name.split(/\s+/)[0] ?? ''))
   const dm = answerOf(facts, 'decision_makers')?.text?.trim()
-  return { street: street ? title(street) : 'the property', first_name: first || 'there', signer: dm || 'everyone who signs',
+  const estate = (lead.reasons_to_sell ?? []).some((r) => /probate|estate|inherit|owner died|deceased/i.test(r))
+  return { street: street ? title(street) : 'the property', first_name: first || 'there', signer: dm || 'everyone who signs', estate: estate ? '1' : '',
     day: answerOf(facts, 'next_step')?.when ? new Date(answerOf(facts, 'next_step')!.when!).toLocaleDateString('en-US', { weekday: 'long', timeZone: 'America/Chicago' }) : 'tomorrow',
     time: answerOf(facts, 'next_step')?.when ? new Date(answerOf(facts, 'next_step')!.when!).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' }) : '{a time that works}',
     caller: personLabel(caller) || caller.charAt(0).toUpperCase() + caller.slice(1) }
@@ -90,7 +91,7 @@ export function CallScript({ lead, contacts, messages, replyFacts, latestGate, p
   const hot = clearlyHot(facts as never)
   const questions = callScript(vars)
   const answered = questions.filter((q) => answerOf(facts, q.id)).length
-  // the short version (Colin 2026-11-29: Tyler "needs something standard to work from to qualify for me"): the answers (six since 2026-12-01, with the timeline)
+  // the short version (Colin 2026-11-29: Tyler "needs something standard to work from to qualify for me"): the answers (six since 2026-12-01, with the timeline; since 2026-12-02 the walk through the house is on it too)
   // Colin needs before the number call. A caller starts on it; the whole script is one tap away.
   const core = PHONE_SCRIPT.core ?? []
   const [short, setShort] = useState(caller !== 'colin' && core.length > 0)
@@ -327,8 +328,12 @@ function Close({ verdict, hot, vars, facts, replyFacts, onSave, canOverride, onL
   // the card's verdict stays on screen as advice, never as a lock ("why would I drive hours for something not 100%
   // sure?" is answered by lane 1's own test, not by the card refusing the button)
   const lane = (answerOf(facts, 'lane')?.choices?.[0] ?? null) as CallLane | null
-  const laneWords = CALL_LANES.find((l) => l.id === lane)
-  const walkAllowed = lane === '1' || hot || verdict.verdict === 'book' || canOverride || !!booked?.choices?.includes('walk')
+  // 2026-12-02: we buy by phone and the first call never gives a number, so a caller's close has no walk: lane 1 and the
+  // "book Colin's walk" boxes are the owner's only, and lane 2 is the call back where the seller hears the number
+  const lanesShown = canOverride ? CALL_LANES : CALL_LANES.filter((l) => l.id !== '1').map((l) => l.id === '2'
+    ? { ...l, label: 'Call back with the number', hint: 'They told you about the house and what they need. Book the call back at a day and time; they hear the number on that call.' } : l)
+  const laneWords = lanesShown.find((l) => l.id === lane)
+  const walkAllowed = canOverride && (lane === '1' || hot || verdict.verdict === 'book' || canOverride || !!booked?.choices?.includes('walk'))
   const step: CallQuestion = { ...NEXT_STEP, qid: 'booking', gate: [], say: [],
     choices: (NEXT_STEP.choices ?? []).filter((c) => c.id !== 'walk' || walkAllowed).map((c) => c.id === 'walk' ? { ...c, label: "Colin's walk" } : c) }
   const stepCard = <QuestionCard n={0} q={step} facts={facts} replyFacts={replyFacts} onSave={onSave} showGates={false} />
@@ -350,7 +355,7 @@ function Close({ verdict, hot, vars, facts, replyFacts, onSave, canOverride, onL
     <div className="space-y-1.5 rounded-md border-2 border-primary/40 p-3">
       <p className="font-semibold">Which lane?</p>
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-        {CALL_LANES.map((l) => (
+        {lanesShown.map((l) => (
           <button key={l.id} type="button" aria-pressed={lane === l.id} onClick={() => pickLane(l.id)}
             className={cn('min-h-11 rounded-md border px-2 py-2 text-left text-sm font-medium',
               lane === l.id ? (l.id === 'never' ? 'border-red-700 bg-red-700 text-white' : 'border-primary bg-primary text-primary-foreground') : 'bg-background')}>
@@ -390,7 +395,7 @@ function Close({ verdict, hot, vars, facts, replyFacts, onSave, canOverride, onL
   return (
     <div className="space-y-3">
       {laneRow}
-      {lane === '1' && !hot && (
+      {canOverride && lane === '1' && !hot && (
         <div className="space-y-2 rounded-md border-2 border-emerald-400 p-3">
           <p className="font-semibold">Lane 1: book Colin&apos;s walk on this call</p>
           <p className="text-sm text-muted-foreground">Ask the yes-or-no: &ldquo;If Colin came out {vars.day} and the number worked, is that a yes that day?&rdquo; A yes books it; a no is lane 2.</p>
@@ -398,7 +403,7 @@ function Close({ verdict, hot, vars, facts, replyFacts, onSave, canOverride, onL
           {stepCard}
         </div>
       )}
-      {hot && (
+      {canOverride && hot && (
         <div className="space-y-2 rounded-md border-2 border-emerald-400 p-3">
           <p className="font-semibold">Hot: book Colin&apos;s walk on this call</p>
           <p className="text-sm text-muted-foreground">A need and a rough house, or a sale or move date. Book it now: Colin gives his number at the house, never on the phone.</p>
@@ -406,9 +411,9 @@ function Close({ verdict, hot, vars, facts, replyFacts, onSave, canOverride, onL
         </div>
       )}
       <div className="space-y-2 rounded-md border-2 border-amber-300 p-3">
-        <p className="font-semibold">{hot ? 'Or, if they would rather wait: the package and a callback' : 'Close: the package and a callback'}</p>
+        <p className="font-semibold">{!canOverride ? 'Close: thank them, say back what you heard, book the call back' : hot ? 'Or, if they would rather wait: the package and a callback' : 'Close: the package and a callback'}</p>
         <ScriptLines lines={lines((id) => id === 'b8_call_instead')} />
-        {lane !== '1' && stepCard}
+        {(lane !== '1' || !canOverride) && stepCard}
         {toPackage}
       </div>
       <details className="rounded-md border p-3">
@@ -618,6 +623,9 @@ export function pickupLine(caller: string, kind: CallKind = 'cold', vars: Record
   // included, says their own name; we usually make the call, so "they called us" is only for a call that just came in
   const name = personLabel(caller) || caller.charAt(0).toUpperCase() + caller.slice(1)
   const first = vars.first_name && vars.first_name !== 'there' ? vars.first_name : 'the owner'
-  const line = (PHONE_SCRIPT as unknown as { openers: Record<CallKind, string> }).openers[kind]
+  const openers = (PHONE_SCRIPT as unknown as { openers: Record<CallKind | 'estate', string> }).openers
+  // an estate card is never greeted by the name on it: that may be the person who died (2026-12-02). A seller who
+  // called us is thanked for calling back whatever the card is.
+  const line = vars.estate === '1' && kind !== 'inbound' && openers.estate ? openers.estate : openers[kind]
   return line.replace(/\{caller\}/g, name).replace(/\{first_name\}/g, first).replace(/\{street\}/g, vars.street ?? 'the property')
 }

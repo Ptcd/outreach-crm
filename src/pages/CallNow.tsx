@@ -124,7 +124,7 @@ function One({ id }: { id: string }) {
 
   const caller = member?.person ?? c.caller ?? 'colin'
   const street = c.address ?? 'the property'
-  const opener = pickupLine(caller, 'hot_text', { first_name: name.first || 'there', street })
+  const opener = pickupLine(caller, 'hot_text', { first_name: name.first || 'there', street, estate: c.estate ? '1' : '' })
   const five = (PHONE_SCRIPT as unknown as { core?: string[]; questions: { id: string; say: string }[] })
   const asks = (five.core ?? []).map((qid) => five.questions.find((x) => x.id === qid)).filter((x): x is { id: string; say: string } => !!x)
   const why = whyLine(c.reasons)
@@ -158,7 +158,7 @@ function One({ id }: { id: string }) {
 
       <Section title="Say this first">
         <p className="text-base">&ldquo;{opener}&rdquo;</p>
-        <p className="mt-2 text-sm text-muted-foreground">Then get the story, say it back to them, and offer the fix. The number comes last.</p>
+        <p className="mt-2 text-sm text-muted-foreground">Let them talk. Get the story and the walk through the house, say it back to them, and book the call back. No number on this call.</p>
       </Section>
 
       <Section title="Get these answers">

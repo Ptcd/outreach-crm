@@ -170,14 +170,14 @@ describe('call answers -> walk gate', () => {
 
   it("asks the phone script in its order, every question tied to its gate items, in Colin's voice", () => {
     expect(CALL_SCRIPT.map((q) => q.qid)).toEqual(PHONE_SCRIPT.questions.map((q) => q.id))
-    expect(CALL_SCRIPT.map((q) => q.id)).toEqual(['owner', 'interest', 'identity', 'motivation', 'layout', 'condition', 'occupancy', 'work_list', 'happened',
-      'photos', 'timeline', 'decision_makers', 'price', 'anchor', 'flexibility', 'debt', 'behind', 'other_buyers', 'concerns', 'ready'])
+    expect(CALL_SCRIPT.map((q) => q.id)).toEqual(['owner', 'interest', 'identity', 'history', 'motivation', 'layout', 'condition', 'systems', 'water_signs', 'finishes',
+      'smells_pests', 'contents', 'occupancy', 'permits', 'work_list', 'happened', 'photos', 'timeline', 'decision_makers', 'price', 'anchor', 'flexibility', 'debt', 'behind', 'other_buyers', 'concerns', 'ready'])
     expect(CALL_SCRIPT.find((q) => q.id === 'motivation')?.gate).toEqual([1])
     expect(CALL_SCRIPT.find((q) => q.id === 'ready')?.gate).toEqual([2, 6])
     expect(CALL_SCRIPT.every((q) => q.choices?.length || q.text || q.number)).toBe(true)
     const all = JSON.stringify(PHONE_SCRIPT)
     expect(all).not.toMatch(/\bSam\b/)
-    expect(PHONE_SCRIPT.objections).toHaveLength(25)   // + "Don't you need to see it?" (2026-11-29)
+    expect(PHONE_SCRIPT.objections).toHaveLength(26)   // + "Don't you need to see it?" (2026-11-29), "I missed a call" (2026-12-02)
     // Thalia's packet (2026-10-27): her own name, never as-is
     expect(all).not.toMatch(/I buy as-is|Colin Merrill's assistant|before I leave/)
     // Colin 2026-11-28 and 11-29: we buy by phone and nobody comes out first, and the
@@ -188,7 +188,16 @@ describe('call answers -> walk gate', () => {
     expect(PHONE_SCRIPT.objections.find((o) => o.id === 'obj_who_are_you')!.say).toBe("{caller}. It's just my partner Colin and I, we buy a couple fixer uppers a year.")
     // the short version: the answers Colin needs before the number call, each a real question, in the script's order;
     // the timeline joined them on 2026-12-01 (it asks for the need: a date and what happens if it is missed)
-    expect(PHONE_SCRIPT.core).toEqual(['q3_motivation', 'q4_condition', 'q5_timeline', 'q6_decision_makers', 'q7_number', 'q10_owed'])
+    // 2026-12-02 (the rapport-first script): the walk through the house is on the main card, because it sets light, medium
+    // or heavy and that moves the number; what is owed is asked every call, last; no number on the first call
+    expect(PHONE_SCRIPT.core).toEqual(['q2b_history', 'q3_motivation', 'q4_condition', 'q4e_systems', 'q4f_water', 'q4g_finishes', 'q4h_smells',
+      'q4i_contents', 'q4a_occupancy', 'q4j_permits', 'q4b_list_tomorrow', 'q5_timeline', 'q6_decision_makers', 'q7_number', 'q10_owed'])
+    expect(PHONE_SCRIPT.core!.at(-1)).toBe('q10_owed')
+    expect(PHONE_SCRIPT.voice).toContain('Never bring up foreclosure, back taxes or a death first.')
+    expect(PHONE_SCRIPT.voice).toContain('No number on this call.')
+    expect(PHONE_SCRIPT.voice).not.toMatch(/debt/i)
+    expect(PHONE_SCRIPT.objections.find((o) => o.id === 'obj_see_it')!.say).toContain('A few pictures from your phone gets us started.')
+    expect(said).not.toMatch(/I'm local|all we need|sorry for your loss.*card/i)
     expect(PHONE_SCRIPT.questions.find((q) => q.id === 'q5_timeline')!.say).toBe('When do you need this done by?')
     expect(PHONE_SCRIPT.core!.every((id) => PHONE_SCRIPT.questions.some((q) => q.id === id))).toBe(true)
     expect(callScript({ street: '2825 S Logan Av', first_name: 'John' })[0].say[0]).toBe('Are you still the owner of 2825 S Logan Av?')
@@ -199,5 +208,25 @@ describe('call answers -> walk gate', () => {
     expect(gateFromCall(f({ anchor: { choices: ['online'] }, flexibility: { choices: ['firm'] } })).flexibility?.score).toBe(0)
     expect(gateFromCall(f({ decision_makers: { choices: ['spouse'] }, ready: { choices: ['yes'] } })).decision_makers?.score).toBe(2)
     expect(stopsFromCall(f({ identity: { choices: ['agent'] }, behind: { choices: ['sale_14'] } }))).toEqual(['listed_active', 'sheriff_inside_14_days'])
+  })
+})
+
+// 2026-12-02: an estate card is never greeted by the name on it, and every new walk prompt has one-tap answers
+describe('the rapport-first script on the card', () => {
+  it('an estate card opens without the name; a seller calling in is thanked for calling back', async () => {
+    const { pickupLine } = await import('../src/components/CallScript')
+    expect(pickupLine('thalia', 'cold', { first_name: 'Russel', street: '74 Pioneer Ct', estate: '1' }))
+      .toBe('Hi, this is Thalia. Are you the right person to talk to about 74 Pioneer Ct?')
+    expect(pickupLine('thalia', 'inbound', { first_name: 'Russel', street: '74 Pioneer Ct', estate: '1' }))
+      .toBe('Hi, thanks so much for calling back. This is Thalia. Is this about 74 Pioneer Ct?')
+    expect(pickupLine('adil', 'cold', { first_name: 'George', street: '432 W Hillcrest St' })).toMatch(/^Hi, is this George\? This is Tyler\. I'm calling about 432 W Hillcrest St\./)
+    expect(pickupLine('adil', 'cold', { first_name: 'George', street: 'x' })).not.toMatch(/local/i)
+  })
+  it('every prompt on the main card has taps or a box to type in, under its own key', () => {
+    const core = CALL_SCRIPT.filter((q) => PHONE_SCRIPT.core!.includes(q.qid))
+    expect(core).toHaveLength(15)
+    expect(core.every((q) => q.choices?.length || q.text || q.number)).toBe(true)
+    expect(new Set(core.map((q) => q.id)).size).toBe(15)
+    expect(core.filter((q) => q.title === q.qid)).toEqual([])   // none fell back to the bare id
   })
 })

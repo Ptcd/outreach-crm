@@ -52,8 +52,17 @@ export function agoWords(iso: string | null | undefined, now: Date = new Date())
 
 /** The answers Colin needs (six since 2026-12-01: when they need it done), in a few words each (the questions themselves come from the phone script). */
 export const FIVE_LABELS: Record<string, string> = {
+  q2b_history: 'How long they have had it',
   q3_motivation: 'Why they would sell',
-  q4_condition: 'What shape it is in',
+  q4_condition: 'The walk through the house',
+  q4e_systems: 'Roof, furnace, water heater, wiring, plumbing',
+  q4f_water: 'Water, stains, cracks',
+  q4g_finishes: 'Kitchen, baths, floors, windows',
+  q4h_smells: 'Smells and pests',
+  q4i_contents: 'How much is in there',
+  q4a_occupancy: 'Who lives there',
+  q4j_permits: 'Code or permit trouble',
+  q4b_list_tomorrow: 'What they would fix first',
   q5_timeline: 'When they need it done',
   q6_decision_makers: 'Who decides',
   q7_number: 'Their number',
