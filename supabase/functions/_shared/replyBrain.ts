@@ -28,6 +28,8 @@ const CONDITIONAL = re(B.CONDITIONAL_RE)
 // a plain no.
 export const PRICE_ONLY_CONDITION = /\b(?:over\s*pay\w*|top\s+dollar|full\s+(?:price|asking|value)|retail|(?:the\s+)?right\s+(?:price|number|money|offer)|pay\s+(?:me\s+)?enough|enough\s+money|(?:crazy|silly|stupid|big)\s+(?:money|offer)|more\s+than\s+(?:it'?s|its)\s+worth|what\s+it'?s\s+worth|market\s+(?:price|value))/i
 const NAMES_A_NUMBER = /\$|\d/
+/** our last text named a dollar figure: "$157,700", "$125k" */
+const OUR_NUMBER = /\$\s?\d{2,3}(?:,\d{3}|\s?k\b|\d{3})/i
 /** One question for a real (non-price) condition: what would have to happen, and when (phone script nr1). */
 export const NURTURE_LINE = "That's fine, and I'd rather you take your time than feel pushed. What would need to happen for selling to make sense, and roughly when?"
 const NOT_ANYMORE = re(B.NOT_ANYMORE_RE)
@@ -163,6 +165,14 @@ function decideBase(ctx: ReplyContext): Decision {
     return { intent, kind: 'removal', removal: true, reply: spanish ? B.ES_DNC_LINE : B.DNC_LINE, outcome: 'dnc', note: 'removal request' }
   }
   if (intent === 'hostile') {
+    // Swearing at our number is an answer to the number, not a request to stop (Colin 2026-12-02: "I think the system
+    // dnc'd a texter by mistake ... we buy like wholesalers ... cheap cheap cheap"). 432 W Hillcrest St, Ellsworth: a
+    // seller who had said "Yes I'll sell it" got $157,700 and wrote "What the fuck you are on crack"; the card was
+    // closed for good and he was sent the removal line. Only when our last text named a dollar figure and they had
+    // written before; a stop word, "fuck off" and a threat are opt_out above and still remove.
+    if (!first && OUR_NUMBER.test(ctx.lastAgentText ?? '')) {
+      return toColin('price_anger', 'angry at our number, did not ask to stop: not a removal')
+    }
     return { intent, kind: 'removal', removal: true, reply: spanish ? B.ES_DNC_LINE : B.HOSTILE_LINE, outcome: 'dnc',
       note: 'hostile - removal confirmed, no further contact' }
   }

@@ -72,3 +72,32 @@ describe('who-is-this names one street, in plain case (2026-10-24)', () => {
     expect(d.reply).not.toContain(';')
   })
 })
+
+// 2026-12-02: two of the day's seven numbers were answered and both sellers were marked do-not-contact.
+describe('a removal needs a request to stop', () => {
+  const ctx = (inbound: string, last: string, prior: string[]) =>
+    ({ inbound, priorInbound: prior, lastAgentText: last, propertyAddress: '432 W HILLCREST ST', ourTurns: 3 })
+  const NUMBER = "George, I ran the numbers on 432 W Hillcrest. With it in the shape you described, I'd be at $157,700. If that's in range, when's a good time for a quick call?"
+
+  it('swearing at our number is an answer, not a removal', () => {
+    const d = decide(ctx('What the fuck you are on crack', NUMBER, ["Yes I'll sell it", "I don't need it"]))
+    expect(d).toMatchObject({ intent: 'price_anger', kind: 'candidate', removal: false, reply: null, outcome: 'open' })
+  })
+  it('the same words to a text with no number, or as a first reply, still remove', () => {
+    expect(decide(ctx('What the fuck you are on crack', 'Would you ever consider selling it?', ['Yes still the owner']))).toMatchObject({ removal: true, outcome: 'dnc' })
+    expect(decide(ctx('What the fuck you are on crack', NUMBER, []))).toMatchObject({ removal: true, outcome: 'dnc' })
+  })
+  it('a request to stop after our number still removes, however it is said', () => {
+    for (const t of ['fuck off', 'Stop', 'that is a joke, stop texting me', 'lose my number you scammers', 'Talk to my lawyer'])
+      expect(decide(ctx(t, NUMBER, ["Yes I'll sell it"])), t).toMatchObject({ removal: true })
+  })
+  it('a seller checking with their own lawyer is not a legal threat', () => {
+    const d = decide({ inbound: 'No, I will talk to my Lawyer soon .', priorInbound: ['Yes', 'Not ready just yet, finalizing probate soon.'],
+      lastAgentText: 'do you have a rough idea when probate wraps up?', propertyAddress: '706 PHOENIX STREET', ourTurns: 4 })
+    expect(d).toMatchObject({ removal: false, outcome: 'open' })
+    for (const t of ['I need to talk to my lawyer first', 'let me talk to my attorney and get back to you'])
+      expect(classify(t), t).not.toBe('opt_out')
+    for (const t of ['Talk to my lawyer', 'You can talk to my attorney', 'you will be hearing from my lawyer', 'No. Talk to my lawyer'])
+      expect(classify(t), t).toBe('opt_out')
+  })
+})

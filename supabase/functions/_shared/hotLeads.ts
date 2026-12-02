@@ -23,7 +23,8 @@ import { mayTell, type PersonSub, type Tell, type TellOf } from './notify.ts'
 //   (e) they ask for a call ("call me after 5", "can we talk on the phone"), even with a "not today".
 // "Let me think about it" is a not now (the reply library, tests/fixtures/reply_library.jsonl, 2026-10-23).
 const COLD_INTENTS = new Set(['opt_out', 'hostile', 'wrong_number', 'sold', 'not_interested', 'my_home', 'listed', 'signed_other',
-  'tenant', 'manager', 'middleman', 'burned', 'bot_question', 'annoyed', 'not_now', 'joke_number', 'think_it_over'])
+  'tenant', 'manager', 'middleman', 'burned', 'bot_question', 'annoyed', 'not_now', 'joke_number', 'think_it_over',
+  'price_anger'])   // swore at our number without asking to stop: the thread stays open, and it is not a hot lead
 const PRICE_INTENTS = new Set(['price_first', 'number_only', 'worth', 'terms', 'wants_call'])
 const HOT_INTENTS = new Set(['other_property'])
 const INTEREST_WORDS = new RegExp(B.INTEREST_WORDS_RE.source, B.INTEREST_WORDS_RE.flags)

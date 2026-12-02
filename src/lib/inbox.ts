@@ -157,7 +157,7 @@ export function intentText(i: string | null | undefined): string {
   if (!i) return ''
   const map: Record<string, string> = {
     opt_out: 'Wants no more texts', wrong_number: 'Wrong number', who_is_this: 'Asking who this is', tenant: 'A tenant answered',
-    hostile: 'Hostile', annoyed: 'Annoyed', manager: 'Property manager', elderly: 'Older owner / needs care', bot_question: 'Asking if this is a bot',
+    hostile: 'Hostile', price_anger: 'Angry at our number', annoyed: 'Annoyed', manager: 'Property manager', elderly: 'Older owner / needs care', bot_question: 'Asking if this is a bot',
     sold: 'Says it is sold', middleman: 'Asking if we are a middleman', listed: 'Says it is listed', estate: 'Estate / owner passed',
     foreclosure: 'Mentions foreclosure', relative: 'A relative answered', burned: 'Burned by investors before', other_buyer: 'Talking to another buyer',
     worth: 'Asking what it is worth', terms: 'Talking terms', firm: 'Firm on their number', joke_number: 'Joke number',
