@@ -127,6 +127,19 @@ describe('from the first call to the offer (0349)', () => {
     expect(await svc(`public.booked_number_claim($1::timestamptz)`, [new Date(new Date(WHEN).getTime() - 100 * 60_000).toISOString()])).toEqual([])
   })
 
+  it('a number already texted to the seller is the first thing the sheet says (0350)', async () => {
+    const first = async () => String((((await call(THALIA, `public.deal_sheet_get($1)`, [LEAD])).heads_up ?? []) as string[])[0] ?? '')
+    await db.query(`update public.text_offers set ok_number = 84600, ok_at = now() where lead_id = $1`, [LEAD])
+    expect(await first()).not.toMatch(/already texted/)                                     // OK'd, never sent: nothing to say
+    await db.query(`insert into public.messages (lead_id, direction, channel, body, status, sent_at)
+      values ($1, 'out', 'sms', 'Going by the outside I''d be around $84,600, depending on the inside.', 'sent', '2026-12-02T16:00:00Z')`, [LEAD])
+    expect(await first()).toMatch(/^They were already texted \$84,600 on Dec 2, depending on the inside\./)
+    await db.query(`update public.messages set status = 'undelivered' where lead_id = $1 and channel = 'sms'`, [LEAD])
+    expect(await first()).not.toMatch(/already texted/)                                     // it bounced: they never read it
+    await db.query(`delete from public.messages where lead_id = $1 and channel = 'sms' and direction = 'out'`, [LEAD])
+    await db.query(`update public.text_offers set ok_number = null, ok_at = null where lead_id = $1`, [LEAD])
+  })
+
   it('the call back: the screen carries the first call, the number is said, the yes is the number Send offer goes out at', async () => {
     const c = await call(THALIA, `public.call_now_card($1)`, [LEAD])
     expect(c.talked).toBe(true)
