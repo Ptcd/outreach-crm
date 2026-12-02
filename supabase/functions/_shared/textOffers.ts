@@ -5,7 +5,7 @@ import { pushAll } from './notify.ts'
 
 type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknown; error: { message: string } | null }>
 type Ping = { kind: 'ask' | 'reminder' | 'written' | 'auto'; offer_id: string; lead_id: string; address: string | null; owner_name: string | null
-  number: number | null; ask_kind?: string | null; note?: string | null; arv?: number | null; repairs?: number | null; repairs_basis?: string | null
+  number: number | null; by?: string | null; inside?: string | null; ask_kind?: string | null; note?: string | null; arv?: number | null; repairs?: number | null; repairs_basis?: string | null
   most?: number | null; their_number?: number | null; sold_comps?: number | null; signers?: string | null; seller_email?: string | null }
 
 const usd = (n: number | null | undefined) => (n === null || n === undefined ? '?' : `$${Math.round(Number(n)).toLocaleString('en-US')}`)
@@ -16,6 +16,12 @@ export function offerPingMessage(p: Ping, appUrl: string): { title: string; body
   const where = p.address ?? 'a card'
   if (p.kind === 'written') {
     return { title: `They said yes to ${usd(p.number)}: ${where}`, body: 'Send the written offer from the card.', url: `${base}/lead/${p.lead_id}`, tag: `offer-yes-${p.offer_id}` }
+  }
+  if (p.kind === 'auto' && p.by === 'grok') {
+    // 0345 (Colin 2026-12-01): Grok approved this figure and Muse texts it; this only tells him
+    return { title: `Grok approved ${usd(p.number)} for a text: ${where}`,
+      body: `${p.inside ? `Assumes the inside is "${p.inside}". ` : ''}Worth ${usd(p.arv)} fixed up. ${p.note ?? ''}`.trim().slice(0, 300),
+      url: `${base}/lead/${p.lead_id}`, tag: `offer-auto-${p.offer_id}-${Math.round(Number(p.number ?? 0))}` }
   }
   if (p.kind === 'auto') {
     // 0245 (Colin 2026-11-16, "Let Muse make offers"): the rule OK'd this figure by itself; this only tells him
@@ -34,7 +40,7 @@ export function offerPingEmail(p: Ping, appUrl: string): { subject: string; text
   const m = offerPingMessage(p, appUrl)
   const lines = p.kind === 'written'
     ? [`${p.owner_name ?? ''}, ${p.address ?? ''}`, `They said yes to ${usd(p.number)}.`, `Who signs: ${p.signers ?? '?'}`, `Email for the papers: ${p.seller_email ?? '?'}`]
-    : [`${p.owner_name ?? ''}, ${p.address ?? ''}`, `Number: ${usd(p.number)}${p.ask_kind === 'counter' ? ' (their counter)' : p.ask_kind === 'their_number' ? ' (their own number, under the rule)' : ''}`,
+    : [`${p.owner_name ?? ''}, ${p.address ?? ''}`, `Number: ${usd(p.number)}${p.ask_kind === 'counter' ? ' (their counter)' : p.ask_kind === 'their_number' ? ' (their own number, under the rule)' : p.ask_kind === 'grok' ? " (Grok's number)" : ''}${p.by === 'grok' ? ', approved by Grok' : ''}${p.inside ? `, assuming the inside is "${p.inside}"` : ''}`,
       `Worth fixed up: ${usd(p.arv)} from ${p.sold_comps ?? 0} sold comps`, `Repairs: ${usd(p.repairs)} (${p.repairs_basis ?? ''})`, `The most the rule allows: ${usd(p.most)}`,
       ...(p.their_number ? [`Their number: ${usd(p.their_number)}`] : []), ...(p.note ? [p.note] : [])]
   const text = `${lines.join('\n')}\n\n${m.url}`

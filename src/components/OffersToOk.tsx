@@ -31,6 +31,7 @@ const STEP: Record<string, string> = {
   ask_condition: 'Muse asks about the condition', comp: 'Muse comps it', wait_condition: 'waiting on the seller (condition)', read_condition: 'Muse reads the condition',
   retail: 'retail: Muse closes it', stop: 'the records say no: Muse closes it', passed: 'you passed: Muse closes it', answer_colin: 'Muse answers your question',
   ask_colin: 'coming to you', send_number: 'Muse texts the number', wait_reply: 'waiting on the seller (the number)', read_reply: 'Muse reads their answer',
+  approve: 'Grok approves the number', propose: 'Grok sends you its number', number_queued: 'the text with the number is queued',
   signing_details: 'Muse asks who signs', signing: 'out for signature', caller_has_it: 'a caller has the thread', close: 'Muse closes it',
 }
 
