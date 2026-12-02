@@ -4,6 +4,8 @@
 // under one big Call button. Arriving from the ding (the address ends #callnow-<card>), it dials by itself after three
 // seconds unless "Not yet" is tapped: the tap on the ding is the one touch. /call-now is the list of everyone waiting.
 // The call itself, its bar and its outcome are the app's usual ones (lib/dialer, CallBar).
+// Since 0347 a booked call lands here too: the screen says the time, opens with the booked line, and the list puts
+// booked calls whose time is here first.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -18,7 +20,7 @@ import { fmtPhone } from '@/lib/format'
 import { personLabel } from '@/lib/wpie'
 import { supabase } from '@/lib/supabaseClient'
 import { useAuth } from '@/providers/AuthProvider'
-import { AUTO_DIAL_SECONDS, FIVE_LABELS, agoWords, autoDialLead, sayName, shouldAutoDial, type CallNowCard, type CallNowRow } from '@/lib/callNow'
+import { AUTO_DIAL_SECONDS, FIVE_LABELS, agoWords, autoDialLead, bookedWords, sayName, shouldAutoDial, type CallNowCard, type CallNowRow } from '@/lib/callNow'
 
 const where = (x: { address: string | null; municipality: string | null }) => [x.address, x.municipality].filter(Boolean).join(', ')
 
@@ -44,7 +46,7 @@ function Waiting() {
     <div className="space-y-4">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Call now</h1>
-        <p className="text-sm text-muted-foreground">Sellers who wrote back and are waiting for a call. Tap one and it dials.</p>
+        <p className="text-sm text-muted-foreground">Booked calls whose time is here, then sellers who wrote back and are waiting for a call. Tap one and it dials.</p>
       </div>
       <ErrorNote error={q.error} />
       {q.data && rows.length === 0 && <Empty>Nobody is waiting for a call. Nice.</Empty>}
@@ -59,9 +61,11 @@ function Waiting() {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-semibold">{name || where(r) || 'A seller'}</span>
                   {name && <span className="block truncate text-sm text-muted-foreground">{where(r)}</span>}
-                  <span className="block text-sm">&ldquo;{r.said}&rdquo; <span className="text-muted-foreground">{agoWords(r.said_at)}</span></span>
+                  {r.booked_at
+                    ? <span className="block text-sm font-medium text-emerald-800 dark:text-emerald-300">Booked call for {bookedWords(r.booked_at)}. They are expecting it.</span>
+                    : <span className="block text-sm">&ldquo;{r.said}&rdquo; <span className="text-muted-foreground">{agoWords(r.said_at)}</span></span>}
                   <span className="block text-xs text-muted-foreground">
-                    {r.dials > 0 ? `Called ${r.dials} time${r.dials === 1 ? '' : 's'}, nobody reached` : 'Not called yet'}{owner ? ` · ${personLabel(r.caller) || r.caller}'s card` : ''}
+                    {r.booked_at ? 'Not called yet' : r.dials > 0 ? `Called ${r.dials} time${r.dials === 1 ? '' : 's'}, nobody reached` : 'Not called yet'}{owner ? ` · ${personLabel(r.caller) || r.caller}'s card` : ''}
                   </span>
                 </span>
               </Link>
@@ -124,14 +128,17 @@ function One({ id }: { id: string }) {
 
   const caller = member?.person ?? c.caller ?? 'colin'
   const street = c.address ?? 'the property'
-  const opener = pickupLine(caller, 'hot_text', { first_name: name.first || 'there', street, estate: c.estate ? '1' : '' })
+  const booked = c.booked_at ?? null
+  const opener = pickupLine(caller, booked ? 'booked' : 'hot_text', { first_name: name.first || 'there', street, estate: c.estate ? '1' : '' })
   const five = (PHONE_SCRIPT as unknown as { core?: string[]; questions: { id: string; say: string }[] })
   const asks = (five.core ?? []).map((qid) => five.questions.find((x) => x.id === qid)).filter((x): x is { id: string; say: string } => !!x)
   const why = whyLine(c.reasons)
   return (
     <div className="space-y-4">
       <section className="rounded-2xl border border-emerald-600/40 bg-emerald-50 p-4 shadow-[var(--shadow-soft)] dark:bg-emerald-950/30 sm:p-5" aria-label="Call now">
-        <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">A seller wrote back. Call now.</p>
+        <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
+          {booked ? `Booked call for ${bookedWords(booked)}. They are expecting it.` : 'A seller wrote back. Call now.'}
+        </p>
         <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight">{name.full || place || 'A seller'}</h1>
         {name.full && <p className="text-sm text-muted-foreground">{place}</p>}
         {c.estate && <p className="mt-1 text-sm font-medium text-amber-800 dark:text-amber-300">Estate card: the name on it may be the person who died. Ask who you are speaking with.</p>}
@@ -149,7 +156,7 @@ function One({ id }: { id: string }) {
             </Button>
             {count !== null && <Button variant="outline" className="mt-2 h-12 w-full text-base" onClick={() => setCount(null)}>Not yet</Button>}
             {!supported && <p className="mt-2 text-sm text-rose-700">This browser cannot place calls. Open the app in Chrome.</p>}
-            {c.dialed && !busy && <p className="mt-2 text-sm text-muted-foreground">Someone has already dialed this card since they wrote.</p>}
+            {c.dialed && !busy && <p className="mt-2 text-sm text-muted-foreground">{booked ? 'Someone has already dialed this card for the booked call.' : 'Someone has already dialed this card since they wrote.'}</p>}
           </>
         ) : (
           <p className="mt-3 text-sm font-medium text-rose-700">No number on this card can be called. Open the card and add one.</p>
@@ -158,7 +165,14 @@ function One({ id }: { id: string }) {
 
       <Section title="Say this first">
         <p className="text-base">&ldquo;{opener}&rdquo;</p>
-        <p className="mt-2 text-sm text-muted-foreground">Let them talk. Get the story and the walk through the house, say it back to them, and book the call back. No number on this call.</p>
+        {booked ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            First call with them: let them talk, get the story and the walk through the house, say it back, and book the call back. No number on a first call.
+            The call back after a first call: open the full card. The number to say is on the Deal sheet, and only there.
+          </p>
+        ) : (
+          <p className="mt-2 text-sm text-muted-foreground">Let them talk. Get the story and the walk through the house, say it back to them, and book the call back. No number on this call.</p>
+        )}
       </Section>
 
       <Section title="Get these answers">

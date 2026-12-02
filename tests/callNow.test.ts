@@ -8,7 +8,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { SUPABASE_STUB } from './supabaseStub'
 import { callNowMessage, runCallNowDings, type CallNowDing } from '../supabase/functions/_shared/callNow'
-import { agoWords, autoDialLead, sayName, shouldAutoDial } from '../src/lib/callNow'
+import { agoWords, autoDialLead, bookedWords, sayName, shouldAutoDial } from '../src/lib/callNow'
 
 const MIGRATIONS_DIR = path.resolve(__dirname, '../supabase/migrations')
 const MIGRATION = readdirSync(MIGRATIONS_DIR).filter((f) => f.endsWith('.sql')).sort()
@@ -39,6 +39,9 @@ const card = async (name: string, who: 'thalia' | 'adil' = 'adil', reasons: stri
 const reply = (lead: string, at: string, body = 'Yes I would sell', intent = 'interested') =>
   db.query(`insert into public.reply_drafts (phone10, lead_id, inbound_body, inbound_at, intent, kind, status)
             values ((select value_normalized from public.contacts where lead_id = $1 limit 1), $1, $2, $3::timestamptz, $4, 'candidate', 'no_reply')`, [lead, body, at, intent])
+// 0347: a call booked for a time (the belt call_booked; named_date is the time the seller was given)
+const book = (lead: string, at: string, belt = 'call_booked') =>
+  db.query(`update public.leads set belt = $3, belt_step = 2, named_event = 'call', named_date = $2::timestamptz where id = $1`, [lead, at, belt])
 const dings = async (lead: string) => rows<{ kind: string; n: number; person: string }>(`select kind, n, person::text from public.call_now_dings where lead_id = $1 order by at, n`, [lead])
 
 beforeAll(async () => {
@@ -55,7 +58,8 @@ beforeAll(async () => {
 beforeEach(async () => {
   await as(null)
   await db.exec(`delete from public.call_now_dings; delete from public.reply_drafts; delete from public.messages; delete from public.tasks;
-    update public.leads set human_takeover_at = null; update public.campaign_control set call_now_dings = true where id = 1`)
+    update public.leads set human_takeover_at = null, named_date = null where human_takeover_at is not null or named_date is not null;
+    update public.campaign_control set call_now_dings = true, booked_call_dings = true where id = 1`)
   await appOpen(['thalia', 'adil'])           // both at work unless a test says otherwise: each keeps their own cards
 })
 // whose app is open right now (softphone_seen): that is who is working (0344)
@@ -356,5 +360,150 @@ describe('the screen\'s own rules', () => {
     const sw = readFileSync(path.resolve(__dirname, '../public/sw.js'), 'utf8')
     expect(sw).toMatch(/#callnow-/)
     expect(sw).toMatch(/action: 'call', title: 'Call now'/)
+  })
+})
+
+describe('a booked call dings its caller until they dial (0347)', () => {
+  it('gives a heads-up ten minutes before, the Call now ding at the booked minute, then the same series, then tells Colin', async () => {
+    const c = await card('BOOKED BETTY')
+    const t0 = T('15:00')
+    await book(c, t0)
+    expect(await claim(plus(t0, -11))).toEqual([])                    // not yet
+    const head = await claim(plus(t0, -10))
+    expect(head).toHaveLength(1)
+    expect(head[0]).toMatchObject({ kind: 'ding', why: 'booked', early: true, n: 0, person: 'adil', lead_id: c, email: 'tyler.alerts@example.com' })
+    expect(await claim(plus(t0, -5))).toEqual([])                     // one heads-up only
+    const now = await claim(t0)
+    expect(now[0]).toMatchObject({ kind: 'ding', why: 'booked', early: false, n: 1, of: 6, person: 'adil', email: null })
+    expect(await claim(plus(t0, 4))).toEqual([])
+    expect((await claim(plus(t0, 5)))[0]).toMatchObject({ n: 2, person: 'adil' })     // his app is open: the card stays his
+    expect((await claim(plus(t0, 15)))[0]).toMatchObject({ n: 3 })
+    expect((await claim(plus(t0, 45)))[0]).toMatchObject({ n: 4 })
+    expect((await claim(plus(t0, 75)))[0]).toMatchObject({ n: 5 })
+    expect((await claim(plus(t0, 105)))[0]).toMatchObject({ n: 6 })
+    expect(await claim(plus(t0, 120))).toEqual([])
+    const gave = await claim(plus(t0, 135))
+    expect(gave).toHaveLength(1)
+    expect(gave[0]).toMatchObject({ kind: 'gave_up', why: 'booked', person: 'colin', card_caller: 'adil', card_caller_name: 'Tyler', lead_id: c })
+    expect(await claim(plus(t0, 170))).toEqual([])
+    expect((await dings(c)).map((d) => `${d.kind}${d.n}`)).toEqual(['ding0', 'ding1', 'ding2', 'ding3', 'ding4', 'ding5', 'ding6', 'gave_up6'])
+    expect((await rows<{ why: string }>(`select distinct why from public.call_now_dings where lead_id = $1`, [c])).map((r) => r.why)).toEqual(['booked'])
+  })
+
+  it('stops on a dial, and a dial a little early counts', async () => {
+    const a = await card('EARLY EDNA')
+    const b = await card('LATE LOU', 'thalia')
+    const t0 = T('15:00')
+    await book(a, t0); await book(b, t0)
+    await db.query(`insert into public.messages (lead_id, channel, direction, status, body, sent_at) values ($1, 'call', 'in', 'no_answer', 'Call: No answer', $2)`, [a, plus(t0, -20)])
+    const head = await claim(plus(t0, -10))
+    expect(head.map((d) => d.lead_id)).toEqual([b])                   // Edna was called twenty minutes early: nothing for her
+    expect((await claim(t0)).map((d) => d.lead_id)).toEqual([b])
+    await db.query(`update public.leads set human_takeover_at = $2 where id = $1`, [b, plus(t0, 2)])
+    expect(await claim(plus(t0, 5))).toEqual([])
+    expect(await claim(plus(t0, 300))).toEqual([])                    // and no line to Colin
+  })
+
+  it('a call made hours before the booked time does not count for it', async () => {
+    const c = await card('NOON NORA')
+    const t0 = T('15:00')
+    await book(c, t0)
+    await db.query(`insert into public.messages (lead_id, channel, direction, status, body, sent_at) values ($1, 'call', 'in', 'no_answer', 'Call: No answer', $2)`, [c, T('12:00')])
+    expect((await claim(t0))[0]).toMatchObject({ why: 'booked', n: 1, early: false, email: 'tyler.alerts@example.com' })   // no heads-up went: the email goes with this one
+  })
+
+  it('goes to whoever is working once the card\'s caller is five minutes late, once for the booking', async () => {
+    const c = await card('WAITING WANDA')
+    const t0 = T('15:00')
+    await book(c, t0)
+    await appOpen(['thalia'])                                         // Tyler's app is shut
+    expect((await claim(plus(t0, -10)))[0]).toMatchObject({ person: 'adil', early: true })   // still his: the heads-up and the booked minute
+    expect((await claim(t0))[0]).toMatchObject({ person: 'adil', n: 1 })
+    const moved = await claim(plus(t0, 5))
+    expect(moved).toHaveLength(1)
+    expect(moved[0]).toMatchObject({ kind: 'ding', why: 'booked', person: 'thalia', n: 1, moved_from: 'Tyler', email: 'thalia.alerts@example.com' })
+    expect((await rows<{ locked_to: string }>(`select locked_to::text from public.leads where id = $1`, [c]))[0].locked_to).toBe('thalia')
+    await appOpen(['adil'])                                           // and it does not bounce back
+    expect((await claim(plus(t0, 10)))[0]).toMatchObject({ person: 'thalia', n: 2 })
+    expect((await rows<{ n: number }>(`select count(*)::int as n from public.call_now_dings where lead_id = $1 and kind = 'moved'`, [c]))[0].n).toBe(1)
+  })
+
+  it('moves at the heads-up when the card\'s caller is off that day', async () => {
+    const c = await card('DAYOFF DORA')
+    const t0 = T('15:00')
+    await book(c, t0)
+    await db.query(`insert into public.caller_off (person, day) values ('adil', '2026-11-24')`)
+    const head = await claim(plus(t0, -10))
+    expect(head[0]).toMatchObject({ person: 'thalia', early: true, moved_from: 'Tyler' })
+    await db.exec(`delete from public.caller_off`)
+  })
+
+  it('dings a seller once: a booked call due takes the place of the interested-reply series', async () => {
+    const c = await card('BOTH BARB')
+    const t0 = T('15:00')
+    await reply(c, plus(t0, -60))
+    expect((await claim(plus(t0, -59)))[0]).toMatchObject({ n: 1, lead_id: c })          // the reply's own ding, an hour before
+    expect((await claim(plus(t0, -59)))[0]?.why).toBeUndefined()
+    await book(c, t0)
+    const due = await claim(t0)
+    expect(due).toHaveLength(1)
+    expect(due[0]).toMatchObject({ why: 'booked', lead_id: c })
+  })
+
+  it('leaves Colin\'s own booked calls, a parked card, an old booking and the switch alone', async () => {
+    const mine = await card('COLINS CARL')
+    const parked = await card('PARKED PAT')
+    const old = await card('OLD OLLIE')
+    const t0 = T('15:00')
+    await db.query(`update public.leads set locked_to = 'colin' where id = $1`, [mine])
+    await db.query(`update public.leads set parked_at = now(), parked_why = 'test' where id = $1`, [parked])
+    await book(mine, t0); await book(parked, t0); await book(old, plus(t0, -25 * 60), 'call_missed')
+    expect(await claim(t0)).toEqual([])
+    const c = await card('SWITCH SAM')
+    await book(c, t0)
+    await db.exec(`update public.campaign_control set booked_call_dings = false where id = 1`)
+    expect(await claim(t0)).toEqual([])
+    await db.exec(`update public.campaign_control set booked_call_dings = true where id = 1`)
+    expect((await claim(t0))[0]).toMatchObject({ why: 'booked', lead_id: c })
+  })
+
+  it('the screen knows the booked time, counts a dial from it, and the list puts booked calls first', async () => {
+    const c = await card('BOOKED BETTY')
+    const w = await card('WARM WALT')
+    const t0 = T('15:00')
+    await reply(c, T('10:00')); await reply(w, T('14:00'))
+    await db.query(`insert into public.messages (lead_id, channel, direction, status, body, sent_at) values ($1, 'call', 'in', 'no_answer', 'Call: No answer', $2)`, [c, T('10:05')])
+    await book(c, t0)
+    await as('adil@example.com')
+    const before = (await rpc('call_now_card', { p_lead_id: c, p_now: T('13:00') })).data as Record<string, unknown>
+    expect(before.dialed).toBe(true)                                 // dialed since they wrote, and the booked time is not here yet
+    expect(new Date(String(before.booked_at)).toISOString()).toBe(new Date(t0).toISOString())
+    const at = (await rpc('call_now_card', { p_lead_id: c, p_now: t0 })).data as Record<string, unknown>
+    expect(at.dialed).toBe(false)                                    // the booked call itself has not been made
+    const list = (await rpc('call_now_list', { p_now: t0 })).data as { lead_id: string; booked_at: string | null }[]
+    expect(list.map((r) => r.lead_id)).toEqual([c, w])
+    expect(list[0].booked_at).toBeTruthy()
+    expect(list[1].booked_at).toBeNull()
+  })
+
+  it('words the heads-up, the booked minute, the repeat and the line to Colin', () => {
+    const base = { id: 'x', lead_id: 'abc', person: 'thalia', email: null, owner_name: 'OLSON, ARTHUR', address: '15878 Second St', municipality: 'Hayward',
+      said: null, why: 'booked' as const, warm_at: '2026-12-03T21:30:00Z', booked_at: '2026-12-03T21:30:00Z' }
+    const h = callNowMessage({ ...base, kind: 'ding', n: 0, of: 6, early: true }, 'https://a.example')
+    expect(h.title).toBe('Booked call at 3:30 PM: Olson, 15878 Second St')
+    expect(h.url).toBe('https://a.example/call-now/abc')             // the heads-up opens the screen and never dials
+    expect(h.body).toContain('expecting your call at 3:30 PM')
+    const n = callNowMessage({ ...base, kind: 'ding', n: 1, of: 6, early: false }, 'https://a.example')
+    expect(n.title).toBe('Booked call now: Olson, 15878 Second St')
+    expect(n.url).toBe('https://a.example/call-now/abc#callnow-abc')
+    expect(n.text).not.toContain('#callnow')
+    const again = callNowMessage({ ...base, kind: 'ding', n: 3, of: 6, early: false, moved_from: 'Tyler' }, 'https://a.example')
+    expect(again.title).toBe('Still waiting, booked call: Olson, 15878 Second St')
+    expect(again.body).toContain('booked for 3:30 PM')
+    expect(again.body).toContain("it was Tyler's")
+    const g = callNowMessage({ ...base, kind: 'gave_up', person: 'colin', n: 6, card_caller: 'thalia', card_caller_name: 'Thalia' }, 'https://a.example')
+    expect(g.body).toBe('Thalia was alerted 6 times and has not dialed. The call was booked for 3:30 PM.')
+    expect(bookedWords('2026-12-03T21:30:00Z', new Date('2026-12-03T18:00:00Z'))).toBe('3:30 PM')
+    expect(bookedWords('2026-12-03T21:30:00Z', new Date('2026-12-02T18:00:00Z'))).toBe('Thu 3:30 PM')
   })
 })

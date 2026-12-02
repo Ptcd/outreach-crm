@@ -5,6 +5,8 @@
 // with how many sellers are still waiting, and a line to Colin when every ding went and nobody dialed. The database
 // decides who, when and when to stop; this only words it and sends it. Tapping a ding opens /call-now/<card>, which
 // dials (the address ends #callnow-..., which public/sw.js reads to make the alert stay up, buzz and carry Call now).
+// Since 0347 a booked call dings the same way (why = 'booked'): a heads-up ten minutes before, which opens the screen
+// and does not dial, then the Call now ding at the booked minute and on, until the caller dials.
 // Nothing here texts or calls a seller.
 import { firstName, snippet } from './notify.ts'
 
@@ -16,6 +18,9 @@ export interface CallNowDing {
   n?: number; of?: number; owner_name?: string | null; address?: string | null; municipality?: string | null
   said?: string | null; warm_at?: string | null; estate?: boolean; count?: number; card_caller?: string; card_caller_name?: string
   moved_from?: string | null   // 0344: the card just moved to this caller from the other one
+  why?: 'reply' | 'booked'     // 0347: a booked call (booked_at is the time the seller was given)
+  booked_at?: string | null
+  early?: boolean              // the heads-up before the booked time: it opens the screen and never dials
 }
 export interface CallNowSummary { dings: number; waiting: number; gave_up: number; tests: number; pushes: number; emails: number; nothing: number; errors: string[]; off?: string }
 
@@ -42,19 +47,40 @@ export function callNowMessage(d: CallNowDing, appUrl: string): { title: string;
   const who = sellerName(d)
   const where = [d.address, d.municipality].filter(Boolean).join(', ')
   const about = [who, d.address].filter(Boolean).join(', ') || 'A seller'
+  const booked = d.why === 'booked'
+  const at = clock(d.booked_at ?? d.warm_at)
   if (d.kind === 'gave_up') {
     const caller = d.card_caller_name ?? d.card_caller ?? 'The caller'
     const title = `Not called: ${about}`
-    const body = `${caller} was alerted ${d.n ?? 6} times and has not dialed. They wrote at ${clock(d.warm_at)}: "${snippet(d.said ?? '', 80)}"`
+    const body = booked
+      ? `${caller} was alerted ${d.n ?? 6} times and has not dialed. The call was booked for ${at}.`
+      : `${caller} was alerted ${d.n ?? 6} times and has not dialed. They wrote at ${clock(d.warm_at)}: "${snippet(d.said ?? '', 80)}"`
     const url = `${app}/lead/${d.lead_id}`
     return { title, body, url, subject: title, text: `${title}\n${body}\n${url}`, html: `<p><strong>${esc(title)}</strong></p><p>${esc(body)}</p><p><a href="${url}">Open the card</a></p>` }
+  }
+  const moved = d.moved_from ? `This card is yours now (it was ${d.moved_from}'s). ` : ''
+  const plain = `${app}/call-now/${d.lead_id}`
+  if (booked) {
+    // the heads-up opens the screen and never dials (no #callnow mark); from the booked minute on it is the Call now ding
+    const late = (d.n ?? 1) > 1
+    const title = d.early ? `Booked call at ${at}: ${about}` : `${late ? 'Still waiting, booked call' : 'Booked call now'}: ${about}`
+    const body = d.early
+      ? `They are expecting your call at ${at}. ${moved}Tap to open it and get ready.`
+      : `They are expecting your call${late ? ` (booked for ${at})` : ''}. ${moved}Tap to call. Everything you need is on the screen.`
+    const lead = d.early ? `A seller is expecting your call at ${at} Central.` : `A seller is expecting your call now (booked for ${at} Central).`
+    return {
+      title, body, url: d.early ? plain : `${plain}#callnow-${d.lead_id}`, subject: `Booked call at ${at}: ${about}`,
+      text: `${lead}\n${where}\n\nOpen it and call them: ${plain}\nNothing is sent from this email.`,
+      html: `<p><strong>${esc(lead)}</strong></p><p>${esc(where)}</p>`
+        + `<p><a href="${plain}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Open it and call them</a></p>`
+        + `<p style="color:#777;font-size:12px">Nothing is sent from this email.</p>`,
+    }
   }
   const again = (d.n ?? 1) > 1
   const title = `${d.kind === 'test' ? 'TEST: ' : ''}${again ? 'Still waiting, call now' : 'Call now'}: ${about}`
   const said = snippet(d.said ?? '', 90)
-  const body = `${said ? `They wrote: "${said}". ` : ''}${d.moved_from ? `This card is yours now (it was ${d.moved_from}'s). ` : ''}Tap to call. Everything you need is on the screen.`
-  const url = `${app}/call-now/${d.lead_id}#callnow-${d.lead_id}`
-  const plain = `${app}/call-now/${d.lead_id}`
+  const body = `${said ? `They wrote: "${said}". ` : ''}${moved}Tap to call. Everything you need is on the screen.`
+  const url = `${plain}#callnow-${d.lead_id}`
   return {
     title, body, url, subject: `Call now: ${about}`,
     text: `A seller wrote back and is waiting for a call.\n${where}\n\nThey wrote at ${clock(d.warm_at)}: ${d.said ?? ''}\n\nCall them now: ${plain}\nNothing is sent from this email.`,

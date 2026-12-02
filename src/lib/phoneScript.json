@@ -701,7 +701,8 @@
     "hot_text": "Hi, is this {first_name}? This is {caller}. You texted back about {street}, so I wanted to give you a real call. Is now an okay time?",
     "inbound": "Hi, thanks so much for calling back. This is {caller}. Is this about {street}?",
     "returned": "Hi, is this {first_name}? This is {caller}, returning your call about {street}.",
-    "estate": "Hi, this is {caller}. Are you the right person to talk to about {street}?"
+    "estate": "Hi, this is {caller}. Are you the right person to talk to about {street}?",
+    "booked": "Hi, this is {caller}. I'm calling about {street}, like we set up. Is now still a good time?"
   },
   "openers_note": "Pick the opener by how the call started, whatever the card shows. Every caller uses their own name. \"We buy houses in Wisconsin\": never \"I'm local\" unless you are. An estate card is never greeted by the name on it: that may be the person who died. A seller who called our line and got nobody is called back first in Power hour, with their voicemail on the card.",
   "core": [

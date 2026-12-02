@@ -5,12 +5,14 @@ import { displayOwner } from '@/lib/cardTop'
 export interface CallNowCard {
   lead_id: string; owner_name: string | null; address: string | null; municipality: string | null; reasons: string[]
   estate: boolean; caller: string | null; said: string | null; said_at: string | null
+  booked_at?: string | null   // 0347: a call is booked for this time (ahead, or not a day old)
   phone10: string | null; contact_id: string | null; phone_name: string | null; dialed: boolean
   thread: { who: 'us' | 'them'; body: string | null; at: string }[]; more: number; next_lead: string | null
 }
 export interface CallNowRow {
   lead_id: string; caller: string; owner_name: string | null; address: string | null; municipality: string | null
   said: string | null; said_at: string | null; dials: number; last_dial: string | null; estate: boolean
+  booked_at?: string | null   // 0347: a booked call whose time is here
 }
 
 /** The card a tapped ding asks us to dial: the address ends #callnow-<card id> (public/sw.js, callNow.ts on the server). */
@@ -36,6 +38,15 @@ export function sayName(c: Pick<CallNowCard, 'owner_name' | 'phone_name' | 'esta
   const full = displayOwner(c.phone_name) || displayOwner(c.owner_name)
   const company = /\b(llc|inc|corp|trust|estate|properties|holdings|bank|church|company)\b/i.test(full)
   return { full, first: company ? '' : (full.split(/\s+/)[0] ?? '') }
+}
+
+/** The booked time as a caller reads it: "3:30 PM" today, "Thu 3:30 PM" another day (Central, like every time in the app). */
+export function bookedWords(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return ''
+  const d = new Date(iso)
+  const day = (x: Date) => x.toLocaleDateString('en-US', { timeZone: 'America/Chicago' })
+  const time = d.toLocaleTimeString('en-US', { timeZone: 'America/Chicago', hour: 'numeric', minute: '2-digit' })
+  return day(d) === day(now) ? time : `${d.toLocaleDateString('en-US', { timeZone: 'America/Chicago', weekday: 'short' })} ${time}`
 }
 
 /** "just now", "12 minutes ago", "3 hours ago", "2 days ago". */

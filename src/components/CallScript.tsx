@@ -613,8 +613,8 @@ function ScriptLines({ lines }: { lines: { id: string; say: string; note?: strin
   )
 }
 
-type CallKind = 'hot_text' | 'inbound' | 'cold'
-const CALL_KIND_LABEL: Record<CallKind, string> = { hot_text: 'They texted us', inbound: 'They called us', cold: 'Cold call' }
+type CallKind = 'hot_text' | 'inbound' | 'cold' | 'booked'
+const CALL_KIND_LABEL: Record<CallKind, string> = { hot_text: 'They texted us', inbound: 'They called us', cold: 'Cold call', booked: 'A booked call' }
 
 /** The first words on a call (docs/THALIA_TRAINING.md): the caller's own name, the street, and the question that fits. */
 // eslint-disable-next-line react-refresh/only-export-components
@@ -626,6 +626,7 @@ export function pickupLine(caller: string, kind: CallKind = 'cold', vars: Record
   const openers = (PHONE_SCRIPT as unknown as { openers: Record<CallKind | 'estate', string> }).openers
   // an estate card is never greeted by the name on it: that may be the person who died (2026-12-02). A seller who
   // called us is thanked for calling back whatever the card is.
-  const line = vars.estate === '1' && kind !== 'inbound' && openers.estate ? openers.estate : openers[kind]
+  // A booked call (0347, the Call now screen) has a line of its own that names nobody.
+  const line = vars.estate === '1' && kind !== 'inbound' && kind !== 'booked' && openers.estate ? openers.estate : (openers[kind] ?? openers.cold)
   return line.replace(/\{caller\}/g, name).replace(/\{first_name\}/g, first).replace(/\{street\}/g, vars.street ?? 'the property')
 }
