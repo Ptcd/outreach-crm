@@ -8,6 +8,9 @@ export interface CallNowCard {
   booked_at?: string | null   // 0347: a call is booked for this time (ahead, or not a day old)
   phone10: string | null; contact_id: string | null; phone_name: string | null; dialed: boolean
   thread: { who: 'us' | 'them'; body: string | null; at: string }[]; more: number; next_lead: string | null
+  // 0349: what the caller tapped and typed on the first call, and whether there has been one
+  call_facts?: Record<string, { value?: { choices?: string[]; text?: string; number?: string; when?: string }; at?: string; by?: string } | undefined>
+  talked?: boolean
 }
 export interface CallNowRow {
   lead_id: string; caller: string; owner_name: string | null; address: string | null; municipality: string | null

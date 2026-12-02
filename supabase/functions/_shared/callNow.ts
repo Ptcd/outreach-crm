@@ -7,6 +7,8 @@
 // dials (the address ends #callnow-..., which public/sw.js reads to make the alert stay up, buzz and carry Call now).
 // Since 0347 a booked call dings the same way (why = 'booked'): a heads-up ten minutes before, which opens the screen
 // and does not dial, then the Call now ding at the booked minute and on, until the caller dials.
+// Since 0349 a booked call back with no number on its Deal sheet two hours before is said once to Colin and to the
+// card's caller (kind 'no_number', from booked_number_claim): a caller with no number at the booked time has nothing to say.
 // Nothing here texts or calls a seller.
 import { firstName, snippet } from './notify.ts'
 
@@ -14,7 +16,7 @@ type Rpc = (fn: string, args: Record<string, unknown>) => Promise<{ data: unknow
 export type PushTo = (person: string, message: { title: string; body: string; url: string }) => Promise<number>
 
 export interface CallNowDing {
-  id: string; kind: 'ding' | 'waiting' | 'gave_up' | 'test'; lead_id: string | null; person: string; email: string | null
+  id: string; kind: 'ding' | 'waiting' | 'gave_up' | 'test' | 'no_number'; lead_id: string | null; person: string; email: string | null
   n?: number; of?: number; owner_name?: string | null; address?: string | null; municipality?: string | null
   said?: string | null; warm_at?: string | null; estate?: boolean; count?: number; card_caller?: string; card_caller_name?: string
   moved_from?: string | null   // 0344: the card just moved to this caller from the other one
@@ -22,7 +24,7 @@ export interface CallNowDing {
   booked_at?: string | null
   early?: boolean              // the heads-up before the booked time: it opens the screen and never dials
 }
-export interface CallNowSummary { dings: number; waiting: number; gave_up: number; tests: number; pushes: number; emails: number; nothing: number; errors: string[]; off?: string }
+export interface CallNowSummary { dings: number; waiting: number; gave_up: number; tests: number; pushes: number; emails: number; nothing: number; errors: string[]; off?: string; no_number?: number }
 
 const esc = (x: string) => x.replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch] as string))
 const CT = 'America/Chicago'
@@ -57,6 +59,22 @@ export function callNowMessage(d: CallNowDing, appUrl: string): { title: string;
       : `${caller} was alerted ${d.n ?? 6} times and has not dialed. They wrote at ${clock(d.warm_at)}: "${snippet(d.said ?? '', 80)}"`
     const url = `${app}/lead/${d.lead_id}`
     return { title, body, url, subject: title, text: `${title}\n${body}\n${url}`, html: `<p><strong>${esc(title)}</strong></p><p>${esc(body)}</p><p><a href="${url}">Open the card</a></p>` }
+  }
+  if (d.kind === 'no_number') {
+    const mine = d.person !== 'colin'
+    const caller = d.card_caller_name ?? d.card_caller ?? 'The caller'
+    const title = `No number yet for the ${at} call: ${about}`
+    const why = snippet(d.said ?? '', 140)
+    const body = mine
+      ? `Your call back is at ${at} and the Deal sheet has no number to say. ${why} Colin has been told. If there is none by ${at}, call anyway: say you are still working on it and book a new time.`
+      : `${caller} calls them back at ${at} and the Deal sheet has no number to say. ${why}`
+    const url = `${app}/lead/${d.lead_id}`
+    return { title, body, url, subject: title, text: `${title}
+${body}
+${where}
+${url}
+Nothing is sent from this email.`,
+      html: `<p><strong>${esc(title)}</strong></p><p>${esc(body)}</p><p>${esc(where)}</p><p><a href="${url}">Open the card</a></p><p style="color:#777;font-size:12px">Nothing is sent from this email.</p>` }
   }
   const moved = d.moved_from ? `This card is yours now (it was ${d.moved_from}'s). ` : ''
   const plain = `${app}/call-now/${d.lead_id}`
@@ -97,8 +115,13 @@ export async function runCallNowDings(opts: { rpc: Rpc; push: PushTo | null
   if (!opts.push && !opts.email) { s.off = 'neither push (VAPID) nor email (SMTP) is set up'; return s }
   const r = await opts.rpc('call_now_claim', { p_now: (opts.now ?? (() => new Date()))().toISOString() })
   if (r.error) { s.errors.push(r.error.message.slice(0, 200)); return s }
-  for (const d of (Array.isArray(r.data) ? r.data : []) as CallNowDing[]) {
-    if (d.kind === 'ding') s.dings += 1
+  const due = (Array.isArray(r.data) ? r.data : []) as CallNowDing[]
+  // 0349: booked call backs coming up with no number (an older database without the function is not an error)
+  const nn = await opts.rpc('booked_number_claim', { p_now: (opts.now ?? (() => new Date()))().toISOString() })
+  if (!nn.error && Array.isArray(nn.data)) due.push(...(nn.data as CallNowDing[]))
+  for (const d of due) {
+    if (d.kind === 'no_number') s.no_number = (s.no_number ?? 0) + 1
+    else if (d.kind === 'ding') s.dings += 1
     else if (d.kind === 'waiting') s.waiting += 1
     else if (d.kind === 'gave_up') s.gave_up += 1
     else s.tests += 1

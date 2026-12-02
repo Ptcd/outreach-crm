@@ -8,6 +8,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
 import { Badge, Empty, ErrorNote, Textarea } from '@/components/ui/form'
 import { CallButton, PersonalCallButton } from '@/components/CallButton'
+import { CallBrief } from '@/components/CallBrief'
 import { CallScript } from '@/components/CallScript'
 import { useDueTasks, useLead, useWrite } from '@/lib/queries'
 import { handoffToColin } from '@/lib/apiExtra'
@@ -210,6 +211,8 @@ function QueueCard({ task, canOverride, onDone, onSkip }: { task: QueueTask; can
         )}
       </div>
 
+      {/* 0349: Grok's story, angles and what is owed, where the list is dialed */}
+      <CallBrief leadId={lead.id} />
       <CallScript lead={lead} contacts={contacts} messages={messages} replyFacts={facts} latestGate={gates[0] ?? null}
         phone={phones[0]?.value_normalized ?? null} startOpen canOverride={canOverride} onLogged={onDone} />
 

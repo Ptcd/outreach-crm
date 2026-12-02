@@ -133,7 +133,7 @@ function SendOfferSheet({ lead, contacts, onClose }: { lead: Lead; contacts: Con
   if (!sellers[0]?.name.trim()) who.push("Add the seller's name.")
   if (!EMAIL.test(email)) who.push(email ? 'That email does not look right.' : "Add the seller's email.")
   if (sellers[1] && sellers[1].email.trim() && !EMAIL.test(sellers[1].email.trim())) who.push("The second seller's email does not look right.")
-  if (isCaller && colinNumber == null) what.push('Colin has not put his number on this card yet.')
+  if (isCaller && colinNumber == null) what.push('No agreed number on this card yet. On the Deal sheet, tap They said yes at the number you said; then this sends at that number.')
   else if (!(priceNum > 0)) what.push('Add the price.')
   if (!(closeDays >= CLOSE_MIN_DAYS && closeDays <= CLOSE_MAX_DAYS)) what.push(`Closing must be ${CLOSE_MIN_DAYS} to ${CLOSE_MAX_DAYS} days out.`)
   if (!prop.street.trim() || !prop.muniName.trim() || !prop.county.trim()) what.push('Fill in the property address, municipality and county (open "The property as the form prints it").')

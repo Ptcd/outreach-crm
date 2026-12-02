@@ -14,6 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge, Empty, ErrorNote } from '@/components/ui/form'
+import { CallBrief } from '@/components/CallBrief'
 import { CallScript, pickupLine } from '@/components/CallScript'
 import { QuickNumber } from '@/components/QuickNumber'
 import { AddNumber } from '@/components/AddNumber'
@@ -781,6 +782,8 @@ function TalkPanel({ leadId, phone, onLogged, held = false, onNext }: { leadId: 
   // pointed at a form that only lived on the card page, so in Power hour it did nothing)
   return (
     <div className="space-y-3">
+      {/* 0349: Grok's story, angles and what is owed, where the list is dialed */}
+      <CallBrief leadId={lead.id} />
       <CallScript lead={lead} contacts={contacts} messages={messages} replyFacts={q.data.facts ?? {}} latestGate={gates[0] ?? null}
         phone={phone} startOpen canOverride={false} onLogged={onLogged} />
       {held && (

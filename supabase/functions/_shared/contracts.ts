@@ -221,7 +221,7 @@ export function quickGate(ctx: OfferContext, ask: QuickAsk, forSend: boolean): {
   const typed = ask.price == null || ask.price === '' ? NaN : num(ask.price)   // a caller's panel sends no price of its own
   let price = typed
   if (ctx.me.role !== 'owner') {
-    if (ctx.colin_number == null) p.push('Colin has not put his number on this card yet. Ask him for it, then send.')
+    if (ctx.colin_number == null) p.push('No agreed number on this card yet. On the Deal sheet, tap They said yes at the number you said, then send. (Colin can also put his own number on the card.)')
     else if (Number.isFinite(typed) && Math.abs(typed - Number(ctx.colin_number)) > 0.005) p.push(`The offer goes out at Colin's number: $${Number(ctx.colin_number).toLocaleString('en-US')}.`)
     price = Number(ctx.colin_number ?? NaN)
   }

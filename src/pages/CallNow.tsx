@@ -6,13 +6,19 @@
 // The call itself, its bar and its outcome are the app's usual ones (lib/dialer, CallBar).
 // Since 0347 a booked call lands here too: the screen says the time, opens with the booked line, and the list puts
 // booked calls whose time is here first.
+// Since 0349 the call back after a first call is whole on this screen: what they said the first time, Grok's story,
+// the Deal sheet with the number to say, and Send offer once they say yes. Nobody has to open the card mid-call.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { Phone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Empty, ErrorNote, Section } from '@/components/ui/form'
-import { pickupLine } from '@/components/CallScript'
+import { firstCallLines, pickupLine } from '@/components/CallScript'
+import { CallBrief } from '@/components/CallBrief'
+import { ContractBlock } from '@/components/ContractBlock'
+import { DealSheet } from '@/components/DealSheet'
+import { useLead } from '@/lib/queries'
 import { PHONE_SCRIPT } from '@/lib/callScript'
 import { callLabel, useDialer } from '@/lib/dialer'
 import { whyLine } from '@/lib/cardTop'
@@ -77,6 +83,13 @@ function Waiting() {
   )
 }
 
+/** Send offer and the contract's state, for the call back where the seller says yes (the card's own block). */
+function OfferPart({ id, owner }: { id: string; owner: boolean }) {
+  const q = useLead(id)
+  if (!q.data?.lead) return null      // the card did not load: the rest of the screen still works
+  return <div id="send-offer"><ContractBlock lead={q.data.lead} contacts={q.data.contacts} colinHere={owner} /></div>
+}
+
 function One({ id }: { id: string }) {
   const { member } = useAuth()
   const nav = useNavigate()
@@ -133,6 +146,9 @@ function One({ id }: { id: string }) {
   const five = (PHONE_SCRIPT as unknown as { core?: string[]; questions: { id: string; say: string }[] })
   const asks = (five.core ?? []).map((qid) => five.questions.find((x) => x.id === qid)).filter((x): x is { id: string; say: string } => !!x)
   const why = whyLine(c.reasons)
+  // the call back with the number: a call is booked and somebody has already talked this card through (0349)
+  const told = firstCallLines(c.call_facts as never)
+  const callBack = !!booked && (c.talked ?? told.length > 0)
   return (
     <div className="space-y-4">
       <section className="rounded-2xl border border-emerald-600/40 bg-emerald-50 p-4 shadow-[var(--shadow-soft)] dark:bg-emerald-950/30 sm:p-5" aria-label="Call now">
@@ -165,17 +181,36 @@ function One({ id }: { id: string }) {
 
       <Section title="Say this first">
         <p className="text-base">&ldquo;{opener}&rdquo;</p>
-        {booked ? (
+        {callBack ? (
+          <p className="mt-2 text-sm text-muted-foreground">
+            This is the call back you promised. Say back what they told you last time, then the number on the Deal sheet below: once, then wait.
+            If they say yes, tap &ldquo;They said yes&rdquo; and send the offer from this screen while they are on the line. Never text the number.
+          </p>
+        ) : booked ? (
           <p className="mt-2 text-sm text-muted-foreground">
             First call with them: let them talk, get the story and the walk through the house, say it back, and book the call back. No number on a first call.
-            The call back after a first call: open the full card. The number to say is on the Deal sheet, and only there.
           </p>
         ) : (
           <p className="mt-2 text-sm text-muted-foreground">Let them talk. Get the story and the walk through the house, say it back to them, and book the call back. No number on this call.</p>
         )}
       </Section>
 
-      <Section title="Get these answers">
+      {callBack && told.length > 0 && (
+        <Section title="What they told you last time">
+          <ul className="space-y-1.5" aria-label="First call answers">
+            {told.map((t) => (
+              <li key={t.id} className="text-sm"><span className="font-semibold">{t.title}:</span> {t.text}</li>
+            ))}
+          </ul>
+        </Section>
+      )}
+
+      <CallBrief leadId={c.lead_id} />
+
+      {callBack && <DealSheet leadId={c.lead_id} />}
+      {callBack && <OfferPart id={c.lead_id} owner={member?.role !== 'caller'} />}
+
+      {!callBack && <Section title="Get these answers">
         <ol className="space-y-2">
           {asks.map((a, i) => (
             <li key={a.id} className="flex gap-3">
@@ -184,7 +219,7 @@ function One({ id }: { id: string }) {
             </li>
           ))}
         </ol>
-      </Section>
+      </Section>}
 
       {(why.length > 0 || c.thread.length > 0) && (
         <Section title="What we know">

@@ -152,7 +152,7 @@ describe('the offer from the card', () => {
     const colin = await ctxFor('colin@example.com')
     expect(quickGate(colin, ASK, true)).toEqual({ price: 142000, problems: [] })
     const thalia = await ctxFor('thalia@example.com')
-    expect(quickGate(thalia, ASK, true).problems).toEqual(['Colin has not put his number on this card yet. Ask him for it, then send.'])
+    expect(quickGate(thalia, ASK, true).problems).toEqual(['No agreed number on this card yet. On the Deal sheet, tap They said yes at the number you said, then send. (Colin can also put his own number on the card.)'])
     await colinTypes(139500)
     const thalia2 = await ctxFor('thalia@example.com')
     expect(thalia2.colin_number).toBe(139500)

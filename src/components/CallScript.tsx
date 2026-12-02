@@ -25,6 +25,13 @@ import type { Contact, GateScore, Lead, Message } from '@/lib/types'
 const LABELS: Record<string, string> = Object.fromEntries(
   [...callScript(), { ...NEXT_STEP, qid: 'booking', gate: [], say: [] } as CallQuestion].flatMap((q) => (q.choices ?? []).map((c) => [c.id, c.label])))
 
+/** What was learned on the first call, in the script's order: the question's short title and the answer in words (0349). */
+export function firstCallLines(facts: CallFacts | null | undefined): { id: string; title: string; text: string }[] {
+  if (!facts) return []
+  return callScript().filter((q) => q.id !== 'next_step' && answerOf(facts, q.id))
+    .map((q) => ({ id: q.id, title: q.title, text: answerText(answerOf(facts, q.id)!, LABELS) })).filter((x) => x.text.trim())
+}
+
 const title = (s: string) => s.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase())
 const ENTITY = /\b(LLC|INC|TRUST|ESTATE|CORP|COMPANY|PROPERTIES|HOLDINGS|BANK|CHURCH)\b/i
 
@@ -414,7 +421,16 @@ function Close({ verdict, hot, vars, facts, replyFacts, onSave, canOverride, onL
         <p className="font-semibold">{!canOverride ? 'Close: thank them, say back what you heard, book the call back' : hot ? 'Or, if they would rather wait: the package and a callback' : 'Close: the package and a callback'}</p>
         <ScriptLines lines={lines((id) => id === 'b8_call_instead')} />
         {(lane !== '1' || !canOverride) && stepCard}
-        {toPackage}
+        {canOverride ? toPackage : booked?.when ? (
+          // 0349: the booking itself asks Grok for the number and the story, and the caller is dinged at the time
+          <p className="rounded-md bg-emerald-50 p-2 text-sm text-emerald-900 dark:bg-emerald-950/40 dark:text-emerald-200" data-testid="booked-next">
+            Booked for {new Date(booked.when).toLocaleString('en-US', { timeZone: 'America/Chicago', weekday: 'long', hour: 'numeric', minute: '2-digit' })} Central.
+            The number and the story for that call are being worked on now and will be on this card before then. Your phone will ding at the time, with everything on one screen.
+            Log this call below.
+          </p>
+        ) : (
+          <p className="text-sm text-muted-foreground">Pick the day and time above. That is what gets the number worked out and puts the call on your phone at that time.</p>
+        )}
       </div>
       <details className="rounded-md border p-3">
         <summary className="cursor-pointer text-sm font-medium">Not ready: the not-ready lines</summary>
