@@ -1,6 +1,6 @@
 // Call now (0342; Colin 2026-11-30: "it should ring or something and then have everything right there in 1 touch that
 // they will need to do to get it"). A seller wrote back interested and their caller was dinged; tapping the ding lands
-// here. /call-now/<card> shows who, where, what they wrote, what to say first, the five answers to get and the texts,
+// here. /call-now/<card> shows who, where, what they wrote, what to say first, the answers to get and the texts,
 // under one big Call button. Arriving from the ding (the address ends #callnow-<card>), it dials by itself after three
 // seconds unless "Not yet" is tapped: the tap on the ding is the one touch. /call-now is the list of everyone waiting.
 // The call itself, its bar and its outcome are the app's usual ones (lib/dialer, CallBar).
@@ -161,7 +161,7 @@ function One({ id }: { id: string }) {
         <p className="mt-2 text-sm text-muted-foreground">Then get the story, say it back to them, and offer the fix. The number comes last.</p>
       </Section>
 
-      <Section title="Get these five answers">
+      <Section title="Get these answers">
         <ol className="space-y-2">
           {asks.map((a, i) => (
             <li key={a.id} className="flex gap-3">

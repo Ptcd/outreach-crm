@@ -180,12 +180,16 @@ describe('call answers -> walk gate', () => {
     expect(PHONE_SCRIPT.objections).toHaveLength(25)   // + "Don't you need to see it?" (2026-11-29)
     // Thalia's packet (2026-10-27): her own name, never as-is
     expect(all).not.toMatch(/I buy as-is|Colin Merrill's assistant|before I leave/)
-    // Colin 2026-11-28 and 11-29: we buy by phone and nobody comes out first, a caller never says "my partner", and the
-    // only number is the Deal sheet's. Nothing a caller SAYS books a visit or sends the seller to a partner.
+    // Colin 2026-11-28 and 11-29: we buy by phone and nobody comes out first, and the
+    // only number is the Deal sheet's. Nothing a caller SAYS books a visit. Colin 2026-12-01: on a call "my partner Colin"
+    // is fine, and the answer to "what company" is his own line, with no company name.
     const said = [...PHONE_SCRIPT.questions, ...PHONE_SCRIPT.booking, ...PHONE_SCRIPT.objections, ...PHONE_SCRIPT.not_ready].map((l) => l.say).join(' | ')
-    expect(said).not.toMatch(/my partner|come see it|walks the place|gives his number in person|haven't seen/i)
-    // the short version: the five answers Colin needs before the number call, each a real question, in the script's order
-    expect(PHONE_SCRIPT.core).toEqual(['q3_motivation', 'q4_condition', 'q6_decision_makers', 'q7_number', 'q10_owed'])
+    expect(said).not.toMatch(/come see it|walks the place|gives his number in person|haven't seen|WeLiveWI|\bLLC\b/i)
+    expect(PHONE_SCRIPT.objections.find((o) => o.id === 'obj_who_are_you')!.say).toBe("{caller}. It's just my partner Colin and I, we buy a couple fixer uppers a year.")
+    // the short version: the answers Colin needs before the number call, each a real question, in the script's order;
+    // the timeline joined them on 2026-12-01 (it asks for the need: a date and what happens if it is missed)
+    expect(PHONE_SCRIPT.core).toEqual(['q3_motivation', 'q4_condition', 'q5_timeline', 'q6_decision_makers', 'q7_number', 'q10_owed'])
+    expect(PHONE_SCRIPT.questions.find((q) => q.id === 'q5_timeline')!.say).toBe('When do you need this done by?')
     expect(PHONE_SCRIPT.core!.every((id) => PHONE_SCRIPT.questions.some((q) => q.id === id))).toBe(true)
     expect(callScript({ street: '2825 S Logan Av', first_name: 'John' })[0].say[0]).toBe('Are you still the owner of 2825 S Logan Av?')
   })

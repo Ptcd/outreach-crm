@@ -60,7 +60,7 @@ const ANSWERS: Record<string, Answer> = {
   q4c_happened: { id: 'happened', title: 'Anything happen to it', multi: true,
     choices: [c('leak', 'Leak / water'), c('fire', 'Fire'), c('foundation', 'Foundation'), c('code', 'Code / raze order'), c('none', 'Nothing')] },
   q4d_photos: { id: 'photos', title: 'Photos', choices: [c('will_send', 'Will text some'), c('sent', 'Sent'), c('no', 'No')], text: 'Notes' },
-  q5_timeline: { id: 'timeline', title: 'Where moving, and when', reply: ['timeline'], text: 'The plan and the date or event',
+  q5_timeline: { id: 'timeline', title: 'When they need it done', reply: ['timeline'], text: 'The plan and the date or event',
     choices: [c('asap', 'ASAP'), c('under_30', 'Within 30 days'), c('one_to_three', '1-3 months'), c('three_to_six', '3-6 months'),
       c('no_plan', "Hasn't thought about it")] },
   q6_decision_makers: { id: 'decision_makers', title: 'Anyone else on it', reply: ['decision_makers'], multi: true,

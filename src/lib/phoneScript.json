@@ -1,7 +1,7 @@
 {
-  "version": "2026-11-29",
+  "version": "2026-12-01",
   "source": "docs/THALIA_PLAYBOOK.md",
-  "voice": "Your own name: \"This is Thalia.\" You speak for yourself, in the first person: never \"my partner\". We buy by phone: nobody comes out to see a house before a number. The only number you ever say is the one the Deal sheet on the card gives you, on a call, after you have their story. No number on the sheet: give none, and set the call where they get it. Never text a price. Never offer, price, investor, contract, cash, as-is, assistant or a company name: say a number, an agreement, the place.",
+  "voice": "Your own name: \"This is Thalia.\" On a call Colin is \"my partner Colin\" (when Colin calls, he says his own name); in a text, never \"my partner\". We buy by phone: nobody comes out to see a house before a number. The only number you ever say is the one the Deal sheet on the card gives you, on a call, after you have their story. No number on the sheet: give none, and set the call where they get it. Never text a price. Never offer, price, investor, contract, cash, as-is, assistant or a company name: say a number, an agreement, the place.",
   "gate_legend": {
     "1": "reason + clock",
     "2": "decision makers",
@@ -104,8 +104,8 @@
       "gate_item": [
         1
       ],
-      "say": "If we're able to buy the place, where are you moving to?",
-      "listen_for": "Silence. Then, if needed: 'And how soon?' A place and a date inside 90 days is strong. No place in mind means 90 days or more: a check-back, not a deal."
+      "say": "When do you need this done by?",
+      "listen_for": "Silence. Then one follow-up: 'What happens if it isn't sold by then?' A date with something that happens (a move, a payment, a court date, a tenant, a second mortgage payment) is a need. No date and nothing happens is a want: a check-back, not a deal. If they live there, also: 'And where are you headed?'"
     },
     {
       "id": "q6_decision_makers",
@@ -232,8 +232,8 @@
     {
       "id": "obj_who_are_you",
       "trigger": "Who are you / what company?",
-      "say": "{caller}. We buy houses in the area.",
-      "note": "No company name."
+      "say": "{caller}. It's just my partner Colin and I, we buy a couple fixer uppers a year.",
+      "note": "No company name (Colin 2026-12-01). If they press for a company, an LLC or a tax number, do not say there is none: 'Anything we agree to comes to you in writing, with every name on it, before you sign.' When Colin calls: 'Colin. It's just me and my partner.'"
     },
     {
       "id": "obj_who_texted",
@@ -646,9 +646,10 @@
   "core": [
     "q3_motivation",
     "q4_condition",
+    "q5_timeline",
     "q6_decision_makers",
     "q7_number",
     "q10_owed"
   ],
-  "core_note": "The five answers Colin needs before the number call: why they would sell, what shape the place is in, who decides, what they need out of it, what is owed. Get these in their words, then book the call back. Everything else can wait for that call."
+  "core_note": "The six answers Colin needs before the number call: why they would sell, what shape the place is in, when they need it done, who decides, what they need out of it, what is owed. Get these in their words, then book the call back. Everything else can wait for that call."
 }

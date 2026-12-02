@@ -90,7 +90,7 @@ export function CallScript({ lead, contacts, messages, replyFacts, latestGate, p
   const hot = clearlyHot(facts as never)
   const questions = callScript(vars)
   const answered = questions.filter((q) => answerOf(facts, q.id)).length
-  // the short version (Colin 2026-11-29: Tyler "needs something standard to work from to qualify for me"): the five answers
+  // the short version (Colin 2026-11-29: Tyler "needs something standard to work from to qualify for me"): the answers (six since 2026-12-01, with the timeline)
   // Colin needs before the number call. A caller starts on it; the whole script is one tap away.
   const core = PHONE_SCRIPT.core ?? []
   const [short, setShort] = useState(caller !== 'colin' && core.length > 0)
@@ -161,7 +161,7 @@ export function CallScript({ lead, contacts, messages, replyFacts, latestGate, p
       {core.length > 0 && (
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-muted p-3">
           <p className="min-w-0 flex-1 text-sm">{short ? <><strong>The short version.</strong> {PHONE_SCRIPT.core_note}</> : `The whole script, ${questions.length} questions.`}</p>
-          <Button variant="outline" size="sm" onClick={() => setShort(!short)}>{short ? `Show all ${questions.length}` : 'Show the five'}</Button>
+          <Button variant="outline" size="sm" onClick={() => setShort(!short)}>{short ? `Show all ${questions.length}` : 'Show the short version'}</Button>
         </div>
       )}
       <ol className="space-y-3">

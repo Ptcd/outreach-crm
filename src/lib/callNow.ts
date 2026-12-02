@@ -50,10 +50,11 @@ export function agoWords(iso: string | null | undefined, now: Date = new Date())
   return d === 1 ? '1 day ago' : `${d} days ago`
 }
 
-/** The five answers Colin needs, in a few words each (the questions themselves come from the phone script). */
+/** The answers Colin needs (six since 2026-12-01: when they need it done), in a few words each (the questions themselves come from the phone script). */
 export const FIVE_LABELS: Record<string, string> = {
   q3_motivation: 'Why they would sell',
   q4_condition: 'What shape it is in',
+  q5_timeline: 'When they need it done',
   q6_decision_makers: 'Who decides',
   q7_number: 'Their number',
   q10_owed: 'What is owed',
