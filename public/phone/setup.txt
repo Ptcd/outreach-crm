@@ -1,0 +1,99 @@
+# WPIE phone window: keeps the app open on a caller's Windows computer so a seller's call can ring it.
+#
+# Colin 2026-12-03: "make the program automatically turn on for her starting 8am to 630 pm during the week so if
+# it's off it turns on to ring her computer". A web page cannot open itself, and the server cannot open a window
+# on someone's computer, so this is the one piece that lives on the computer. Run once, in PowerShell:
+#
+#     irm https://deals.junkcarsmequon.com/phone/setup.txt | iex
+#
+# What it does: saves a small script in the user's own folder and adds one scheduled task, "WPIE phone", that runs
+# every 5 minutes while that user is signed in to Windows. Monday to Friday from 8:00 AM to 6:30 PM Central, if the
+# WPIE phone window is not open, it opens it. Outside those hours it does nothing, and it never closes anything.
+# The window is Chrome (or Edge) in a folder of its own, started so the ring can sound before anyone has clicked
+# in it; the caller signs in there once. No admin rights, nothing installed, nothing sent anywhere.
+#
+# To take it off again:   irm https://deals.junkcarsmequon.com/phone/remove.txt | iex
+
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $env:LOCALAPPDATA 'WPIE-phone'
+New-Item -ItemType Directory -Force -Path $dir | Out-Null
+
+$keep = @'
+# WPIE phone window: run every 5 minutes by the scheduled task "WPIE phone". See setup.txt in the app's public/phone.
+param([switch]$Force, [string]$Url = 'https://deals.junkcarsmequon.com/', [string]$Folder = '', [int]$DebugPort = 0, [switch]$NoSound)
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $env:LOCALAPPDATA 'WPIE-phone'
+if (-not $Folder) { $Folder = Join-Path $dir 'window' }
+$log = Join-Path $dir 'log.txt'
+function Note([string]$s) {
+  try {
+    if ((Test-Path $log) -and ((Get-Item $log).Length -gt 200kb)) { Remove-Item $log -Force }
+    Add-Content -Path $log -Value ("{0}  {1}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), $s)
+  } catch { }
+}
+try {
+  # the hours are Central whatever the computer's own clock is set to
+  $now = [TimeZoneInfo]::ConvertTimeBySystemTimeZoneId([DateTime]::UtcNow, 'Central Standard Time')
+  $weekday = $now.DayOfWeek -ne 'Saturday' -and $now.DayOfWeek -ne 'Sunday'
+  $mins = $now.Hour * 60 + $now.Minute
+  $inHours = $weekday -and $mins -ge (8 * 60) -and $mins -lt (18 * 60 + 30)
+  if (-not $inHours -and -not $Force) { exit 0 }
+
+  # open already? The window runs from a folder of its own, so its process names that folder.
+  $mark = [regex]::Escape($Folder)
+  $open = @(Get-CimInstance Win32_Process -Filter "name = 'chrome.exe' or name = 'msedge.exe'" |
+            Where-Object { $_.CommandLine -match $mark -and $_.CommandLine -notmatch '--type=' })
+  if ($open.Count -gt 0) { exit 0 }
+
+  $exe = $null
+  foreach ($k in 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe',
+                 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\chrome.exe',
+                 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\msedge.exe') {
+    try { $p = (Get-ItemProperty -Path $k -ErrorAction Stop).'(default)'; if ($p -and (Test-Path $p)) { $exe = $p; break } } catch { }
+  }
+  if (-not $exe) {
+    foreach ($p in "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe",
+                   "$env:LOCALAPPDATA\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe",
+                   "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") {
+      if ($p -and (Test-Path $p)) { $exe = $p; break }
+    }
+  }
+  if (-not $exe) { Note 'no Chrome or Edge found on this computer'; exit 1 }
+
+  $flags = @("--app=$Url", "--user-data-dir=`"$Folder`"", '--no-first-run', '--no-default-browser-check',
+            '--disable-background-timer-throttling', '--disable-renderer-backgrounding', '--disable-backgrounding-occluded-windows')
+  # the ring is a sound the page plays; a browser will not play one in a window nobody has clicked in unless told to
+  if (-not $NoSound) { $flags += '--autoplay-policy=no-user-gesture-required' }
+  if ($DebugPort -gt 0) { $flags += "--remote-debugging-port=$DebugPort" }
+  Start-Process -FilePath $exe -ArgumentList $flags | Out-Null
+  Note ("opened the WPIE phone window ({0})" -f (Split-Path $exe -Leaf))
+} catch {
+  Note ("error: {0}" -f $_.Exception.Message)
+  exit 1
+}
+'@
+$script = Join-Path $dir 'keep-open.ps1'
+Set-Content -Path $script -Value $keep -Encoding ASCII
+
+# One task, this user only, only while they are signed in to Windows (it has to be able to show a window).
+# conhost --headless runs it with no black box flashing on the screen every 5 minutes.
+$ps = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
+$conhost = Join-Path $env:SystemRoot 'System32\conhost.exe'
+$psArgs = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$script`""
+if (Test-Path $conhost) { $action = New-ScheduledTaskAction -Execute $conhost -Argument "--headless `"$ps`" $psArgs" }
+else { $action = New-ScheduledTaskAction -Execute $ps -Argument "-WindowStyle Hidden $psArgs" }
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date -RepetitionInterval (New-TimeSpan -Minutes 5) -RepetitionDuration (New-TimeSpan -Days 3650)
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 2)
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$principal = New-ScheduledTaskPrincipal -UserId $me -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName 'WPIE phone' -Action $action -Trigger $trigger -Settings $settings -Principal $principal -Force `
+  -Description 'Opens the WPIE phone window on weekdays from 8:00 AM to 6:30 PM Central when it is closed, so calls can ring this computer.' | Out-Null
+
+# and once now, whatever the hour, so the caller can sign in to the window straight away
+& $ps -NoProfile -ExecutionPolicy Bypass -File $script -Force
+
+Write-Host ''
+Write-Host 'Done. The WPIE phone window is opening now.' -ForegroundColor Green
+Write-Host 'Sign in to it once with your code. The first time a call comes in it will ask to use the microphone: click Allow.'
+Write-Host 'From now on, Monday to Friday 8:00 AM to 6:30 PM Central, it reopens by itself within 5 minutes if it is closed.'
+Write-Host 'Keep the computer on and its sound up. A computer that is asleep or shut down cannot ring.'

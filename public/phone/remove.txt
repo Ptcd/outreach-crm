@@ -1,0 +1,16 @@
+# Takes the WPIE phone window's scheduled task off this computer (see setup.txt). Run in PowerShell:
+#
+#     irm https://deals.junkcarsmequon.com/phone/remove.txt | iex
+#
+# The window that is open now stays open until it is closed; it will not come back by itself after this.
+# The sign-in kept for that window is deleted with its folder once the window is closed.
+
+$ErrorActionPreference = 'Continue'
+try { Unregister-ScheduledTask -TaskName 'WPIE phone' -Confirm:$false -ErrorAction Stop; Write-Host 'The WPIE phone task is removed.' -ForegroundColor Green }
+catch { Write-Host 'There was no WPIE phone task on this computer.' }
+$dir = Join-Path $env:LOCALAPPDATA 'WPIE-phone'
+$window = Join-Path $dir 'window'
+$mark = [regex]::Escape($window)
+$open = @(Get-CimInstance Win32_Process -Filter "name = 'chrome.exe' or name = 'msedge.exe'" | Where-Object { $_.CommandLine -match $mark })
+if ($open.Count -eq 0 -and (Test-Path $dir)) { Remove-Item -Recurse -Force $dir -ErrorAction SilentlyContinue; Write-Host 'Its folder is deleted.' }
+elseif (Test-Path $dir) { Write-Host "Close the WPIE phone window, then delete this folder if you want its sign-in gone: $dir" }
