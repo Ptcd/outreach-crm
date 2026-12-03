@@ -97,6 +97,13 @@ describe('a removal needs a request to stop', () => {
     expect(d).toMatchObject({ removal: false, outcome: 'open' })
     for (const t of ['I need to talk to my lawyer first', 'let me talk to my attorney and get back to you'])
       expect(classify(t), t).not.toBe('opt_out')
+    // 0352: someone saying they are not the person we named is a wrong number; a bare no is not
+    for (const t of ["My name isn't Ellyn and I don't have a house in Hartford", 'No. Wrong Benito', 'Weong number', 'Never was', 'No Kara or Thalia at this number.',
+      "Who's Mark?", "Nope don't know them", 'I am not Brad and I do not know him', 'NO AND MY NAME IS NOT DONALD!', 'i not jeri', 'Sorry, this is not Todd.',
+      'Carlos no longer has this number, and no I do not own any properties.', 'I have never been the owner of that address', 'No I have no idea who they are'])
+      expect(classify(t), t).toBe('wrong_number')
+    for (const t of ['No', "No I'm not", 'this is not a good time', 'I am not interested', 'my name is not on the deed', 'Who is this?', 'never heard of you'])
+      expect(classify(t), t).not.toBe('wrong_number')
     for (const t of ['Talk to my lawyer', 'You can talk to my attorney', 'you will be hearing from my lawyer', 'No. Talk to my lawyer'])
       expect(classify(t), t).toBe('opt_out')
   })

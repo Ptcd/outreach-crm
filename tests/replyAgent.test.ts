@@ -415,6 +415,46 @@ describe('the routine switch', () => {
     const ct = await db.query<{ status: string }>(`select status::text from public.contacts where value_normalized = '4145550177'`)
     expect(ct.rows[0].status).toBe('bad')
   })
+  // 0352 (Colin 2026-12-03: "check them and fix the logic"): 34 cards had been closed by a "no" from someone who
+  // said they were not the owner, with the owner's other numbers never tried.
+  it('someone who says they are not the owner is one wrong number: the card stays open and its next number is tried', async () => {
+    const A1 = '00000000-0000-0000-0000-0000000000a1'
+    await db.exec(`
+      update public.contacts set person_name = 'Todd Williamsen' where value_normalized = '4145550177';
+      insert into public.leads (id, wpie_owner_id, owner_name, property_address, stage) values
+        ('00000000-0000-0000-0000-0000000000a2', 78, 'TODD WILLIAMSEN', '11 Second St', 'opener_queued'),
+        ('00000000-0000-0000-0000-0000000000a3', 79, 'MARIA LOPEZ', '12 Third St', 'opener_queued');
+      insert into public.contacts (lead_id, kind, value, value_normalized, person_name) values
+        ('00000000-0000-0000-0000-0000000000a2', 'phone', '4145550177', '4145550177', 'todd williamsen'),
+        ('00000000-0000-0000-0000-0000000000a3', 'phone', '4145550177', '4145550177', 'Maria Lopez');`)
+    let asked = 0
+    const reader: Drafter = async () => { asked += 1; return { message: 'Sorry to bother you.', facts: { interest: 'no', still_owns: 'false' } } }
+    const tw = new FakeTwilio()
+    tw.inbound = [text('SMnt', '+14145550177', 'Sorry, this is not Todd.')]
+    await runReplyAgent({ rpc, env: DRY, twilio: tw, drafter: reader, control: await control(), redteamRows: ROWS, now: () => NOON })
+    expect(asked).toBe(0)                                    // the word rule placed it: nothing for Claude to read
+    const d = (await db.query<{ id: string; intent: string; kind: string; outcome: string; inbound_sid: string }>(
+      `select id, intent, kind, outcome, inbound_sid from public.reply_drafts`)).rows[0]
+    expect(d).toMatchObject({ intent: 'wrong_number', outcome: 'wrong_number' })
+    const lead = async () => (await db.query<{ stage: string; belt: string | null }>(`select stage::text, belt from public.leads where id = $1`, [A1])).rows[0]
+    expect(await lead()).toEqual({ stage: 'opener_sent', belt: null })
+    const phones = (await db.query<{ lead: string; status: string }>(
+      `select right(lead_id::text, 2) as lead, status::text from public.contacts where value_normalized = '4145550177' order by 1`)).rows
+    expect(phones).toEqual([{ lead: 'a1', status: 'bad' }, { lead: 'a2', status: 'bad' }, { lead: 'a3', status: 'ok' }])   // same person: bad; another person's: left
+    // even if a draft read as a wrong number is later given Claude's "no", the card is not closed on it
+    await db.query(`update public.reply_drafts set kind = 'candidate' where id = $1`, [d.id])
+    await db.query(`select public.reply_set_facts($1, $2::jsonb)`, [d.inbound_sid, JSON.stringify({ interest: 'no', still_owns: 'false' })])
+    expect((await lead()).stage).toBe('opener_sent')
+    // and the day's list offers the card's other number
+    const pool = (await db.query<{ kind: string; phone: string }>(`select kind, phone from public.text_pool($1) where lead_id = $2`, [NOON.toISOString(), A1])).rows
+    expect(pool).toEqual([{ kind: 'next_number', phone: '4145550178' }])
+  })
+  it('a plain no from the owner of record still closes the card', async () => {
+    const tw = new FakeTwilio()
+    tw.inbound = [text('SMpn', '+14145550177', 'No')]
+    await run(tw)
+    expect((await db.query<{ stage: string }>(`select stage::text from public.leads`)).rows[0].stage).toBe('dead')
+  })
   it('a plain yes to the question-only opener gets the pitch line on its own; their answer to it is a draft for Colin', async () => {
     const seen: string[] = []
     const capture: Drafter = async (x) => { seen.push(x.inbound); return 'Glad to hear it - what has you thinking about it?' }
