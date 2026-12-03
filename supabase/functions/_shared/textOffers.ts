@@ -15,7 +15,8 @@ export function offerPingMessage(p: Ping, appUrl: string): { title: string; body
   const base = appUrl.replace(/\/$/, '')
   const where = p.address ?? 'a card'
   if (p.kind === 'written') {
-    return { title: `They said yes to ${usd(p.number)}: ${where}`, body: 'Send the written offer from the card.', url: `${base}/lead/${p.lead_id}`, tag: `offer-yes-${p.offer_id}` }
+    // 0351: his one tap on the Approve screen texts them the signing link on the thread they are on
+    return { title: `They said yes to ${usd(p.number)}: ${where}`, body: 'One tap texts them the contract to sign.', url: `${base}/approvals`, tag: `offer-yes-${p.offer_id}` }
   }
   if (p.kind === 'auto' && p.by === 'grok') {
     // 0345 (Colin 2026-12-01): Grok approved this figure and Muse texts it; this only tells him
@@ -39,13 +40,14 @@ export function offerPingMessage(p: Ping, appUrl: string): { title: string; body
 export function offerPingEmail(p: Ping, appUrl: string): { subject: string; text: string; html: string } {
   const m = offerPingMessage(p, appUrl)
   const lines = p.kind === 'written'
-    ? [`${p.owner_name ?? ''}, ${p.address ?? ''}`, `They said yes to ${usd(p.number)}.`, `Who signs: ${p.signers ?? '?'}`, `Email for the papers: ${p.seller_email ?? '?'}`]
+    ? [`${p.owner_name ?? ''}, ${p.address ?? ''}`, `They said yes to ${usd(p.number)}.`, 'One tap on the Approve screen texts them the contract to sign, on the thread they are on.',
+      ...(p.signers ? [`Who signs, as they said it: ${p.signers}`] : []), ...(p.seller_email ? [`Their email: ${p.seller_email}`] : [])]
     : [`${p.owner_name ?? ''}, ${p.address ?? ''}`, `Number: ${usd(p.number)}${p.ask_kind === 'counter' ? ' (their counter)' : p.ask_kind === 'their_number' ? ' (their own number, under the rule)' : p.ask_kind === 'grok' ? " (Grok's number)" : ''}${p.by === 'grok' ? ', approved by Grok' : ''}${p.inside ? `, assuming the inside is "${p.inside}"` : ''}`,
       `Worth fixed up: ${usd(p.arv)} from ${p.sold_comps ?? 0} sold comps`, `Repairs: ${usd(p.repairs)} (${p.repairs_basis ?? ''})`, `The most the rule allows: ${usd(p.most)}`,
       ...(p.their_number ? [`Their number: ${usd(p.their_number)}`] : []), ...(p.note ? [p.note] : [])]
   const text = `${lines.join('\n')}\n\n${m.url}`
   const html = `<div style="font-family:system-ui,sans-serif;font-size:15px;color:#102a43">${lines.map((l) => `<p style="margin:4px 0">${esc(l)}</p>`).join('')}
-<p style="margin-top:14px"><a href="${esc(m.url)}" style="display:inline-block;background:#c77d10;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:600">${p.kind === 'written' || p.kind === 'auto' ? 'Open the card' : 'OK it, change it or pass'}</a></p>
+<p style="margin-top:14px"><a href="${esc(m.url)}" style="display:inline-block;background:#c77d10;color:#fff;padding:10px 16px;border-radius:6px;text-decoration:none;font-weight:600">${p.kind === 'written' ? 'Text them the contract' : p.kind === 'auto' ? 'Open the card' : 'OK it, change it or pass'}</a></p>
 <p style="color:#52606d;font-size:12px">Nothing is sent from this email.</p></div>`
   return { subject: m.title, text, html }
 }

@@ -170,13 +170,22 @@ describe('the path, one next step at a time', () => {
     expect(await problem(C.kuster, 'I can stretch to $118,000')).toBeNull()
     expect(await problem(C.kuster, 'as I said, $110,000')).toBeNull()
   })
-  it('a yes: who signs and the email, then the written offer is Colin\'s', async () => {
+  it('a yes goes straight to Colin\'s one tap: no email is asked for first (0351)', async () => {
     await said(C.kuster, 'I can stretch to $118,000')
     let r = await update({ offer_id: id, response: 'accepted', response_words: 'OK deal' })
-    expect(r.offer!.next).toMatchObject({ step: 'signing_details', who: 'muse' })
+    expect(r.offer!.next).toMatchObject({ step: 'written_offer', who: 'colin' })
+    expect(r.offer!.next.say).toMatch(/one tap on the Approve screen.*by text on this thread/)
+    expect(r.offer!.next.say).toMatch(/you do not ask for an email/)
     expect((await update({ offer_id: id, seller_email: 'not an email' })).ok).toBe(false)
     r = await update({ offer_id: id, signers: 'Pat Kuster and Lee Kuster', seller_email: 'pat@example.com' })
     expect(r.offer!.next).toMatchObject({ step: 'written_offer', who: 'colin' })
+    // what Colin's screen is told: the phone they text from, and that two names may mean two signers
+    await as(COLIN)
+    const mine = await one<{ offer_id: string; contract: { phone10: string; name: string; warn: string[]; email: string } | null }[]>(`public.text_offers_for_colin()`)
+    await as(null)
+    const row = mine.find((x) => x.offer_id === id)!
+    expect(row.contract).toMatchObject({ phone10: '4145550001', name: 'Pat Kuster and Lee Kuster', email: 'pat@example.com' })
+    expect(row.contract!.warn.join(' ')).toMatch(/More than one person may be on the title/)
     const ping = await one<{ kind: string; number: number }[]>(`public.text_offer_ping_claim(date_trunc('day', now()) + interval '18 hours')`)
     expect(ping.find((p) => p.kind === 'written')!.number).toBe(118000)
   })

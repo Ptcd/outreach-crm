@@ -20,6 +20,7 @@ export interface Storage {
 }
 /** Which mailbox an email actually left from, and why not the company one when it fell back. */
 export type MailSent = { from: string; fallback?: string }
+export type TextSent = { ok: true; sid: string } | { ok: false; reason: string; uncertain?: boolean }
 export type OutMail = { to: string; subject: string; text: string; html: string; fromName?: string; replyTo?: string
   attachments?: { filename: string; contentType: string; bytes: Uint8Array }[] }
 export interface ContractPorts {
@@ -30,6 +31,9 @@ export interface ContractPorts {
   notify?: (m: { title: string; body: string; url: string; tag: string }) => Promise<void>
   /** the system's own email (the signing link, the signed copy); absent = nothing is emailed */
   mail?: (m: OutMail) => Promise<void | MailSent>
+  /** a text on the seller's own thread, from the number of ours that thread is on (0351: the signing link by text);
+   *  absent = nothing is texted. uncertain: no clear answer from the phone company, so it may have gone */
+  text?: (m: { to10: string; from: string; body: string }) => Promise<TextSent>
   /** where a seller's signing link lives (offers.welivewi.com) */
   appUrl: string
   /** where the team's own links go (the app's address they are signed in on); appUrl when not given */
@@ -144,7 +148,10 @@ export type OfferContext = {
 export type QuickAsk = {
   price?: unknown; closingOn?: unknown; sellers?: unknown; includeRecr?: boolean
   property?: { street?: string; muniType?: string; muniName?: string; county?: string }
+  /** 'text' (0351): the signing link goes to the first seller's phone on the thread they are texting us on; no email is needed */
+  via?: 'email' | 'text'
 }
+const digits10 = (v: unknown) => String(v ?? '').replace(/\D/g, '').slice(-10)
 
 export const CLOSE_MIN_DAYS = 14
 export const CLOSE_MAX_DAYS = 90
@@ -229,6 +236,10 @@ export function quickGate(ctx: OfferContext, ask: QuickAsk, forSend: boolean): {
     if (ctx.open_contract) p.push('An offer is already out for signature on this card. Withdraw it before sending a new one.')
     const sellers = checkSellers(ask.sellers).sellers
     if (!sellers.length) p.push("Add the seller's name.")
+    else if (ask.via === 'text') {
+      if (!/^[2-9]\d{9}$/.test(digits10(sellers[0].phone))) p.push('There is no phone to text the offer to.')
+      if (sellers.length > 1) p.push('A text carries one link to one phone. For two signers, email the offer from the card.')
+    }
     else if (!isEmail(sellers[0].email)) p.push("Add the seller's email: the offer is emailed to them.")
     for (const s of sellers.slice(1)) if (s.email && !isEmail(s.email)) p.push(`${s.name}'s email does not look right.`)
   }
@@ -252,11 +263,57 @@ export async function quickSend(ports: ContractPorts, ctx: OfferContext, ask: Qu
   if (g.problems.length) return { ok: false as const, reason: g.problems.join(' ') }
   const q = quickTerms({ standards: ctx.standards!, lead: ctx.lead! }, { ...ask, price: g.price }, now)
   if (q.problems.length) return { ok: false as const, reason: q.problems.join(' ') }
-  if (!ports.mail) return { ok: false as const, reason: 'Email is not set up, so the offer cannot be emailed.' }
   // Colin sends under his full name; a caller under the name sellers know them by (Adil is Tyler)
-  const sentBy = ctx.me!.role === 'owner' ? ctx.standards!.signer_name : ctx.me!.display_name
-  return sendOffer(ports, { leadId: ctx.lead!.id, terms: { ...q.raw, sentBy }, includeRecr: q.includeRecr, sellers: ask.sellers,
-    buyerSignature: ctx.standards!.signature_png, expires: q.expires, emailLinks: true, ...by })
+  let sentBy = ctx.me!.role === 'owner' ? ctx.standards!.signer_name : ctx.me!.display_name
+  if (ask.via !== 'text') {
+    if (!ports.mail) return { ok: false as const, reason: 'Email is not set up, so the offer cannot be emailed.' }
+    return sendOffer(ports, { leadId: ctx.lead!.id, terms: { ...q.raw, sentBy }, includeRecr: q.includeRecr, sellers: ask.sellers,
+      buyerSignature: ctx.standards!.signature_png, expires: q.expires, emailLinks: true, ...by })
+  }
+  // 0351 (Colin 2026-12-02): the signing link by text, on the thread the seller is already on. The database says
+  // whether a text may go to that phone now, and which of our numbers the thread is on, before anything is made.
+  if (!ports.text) return { ok: false as const, reason: 'Texting is not set up here, so the offer cannot be texted.' }
+  const seller = checkSellers(ask.sellers).sellers[0]
+  const c = await ports.rpc('contract_text_check', { p_lead_id: ctx.lead!.id, p_phone: digits10(seller.phone), p_now: now.toISOString() })
+  const chk = c.data as { ok: boolean; reason?: string; to10?: string; from?: string; voice?: string | null } | null
+  if (c.error || !chk?.ok || !chk.to10 || !chk.from) return { ok: false as const, reason: chk?.reason ?? 'Could not check the phone. Try again in a minute.' }
+  // the page they open says the name the thread has spoken in all along, not a new one
+  if (ctx.me!.role === 'owner' && chk.voice && chk.voice.toLowerCase() !== first(sentBy).toLowerCase()) sentBy = chk.voice
+  const r = await sendOffer(ports, { leadId: ctx.lead!.id, terms: { ...q.raw, sentBy }, includeRecr: q.includeRecr, sellers: [seller],
+    buyerSignature: ctx.standards!.signature_png, expires: q.expires, emailLinks: true, textLink: { to10: chk.to10, from: chk.from }, ...by })
+  if (!r.ok) return r
+  const l = r.links[0]
+  if (l?.texted_to || l?.emailed_to) return r
+  if (l?.text_uncertain) {
+    return { ok: false as const, id: r.id, reason: 'The phone company gave no clear answer, so the text may or may not have gone. Look at the thread on the card before sending again. The offer is still out.' }
+  }
+  // the text was refused and nothing reached the seller: take the offer back so the next tap starts clean
+  await ports.rpc('contract_void', { p_id: r.id, p_reason: `the text did not go: ${l?.text_error ?? 'unknown'}`.slice(0, 200), p_actor: by.actor })
+  return { ok: false as const, reason: `The text did not go (${l?.text_error ?? 'unknown'}), so the offer was withdrawn. Nothing reached the seller.` }
+}
+
+/** The text that carries a seller's private signing link (0351). It goes on the thread the seller is already on, so
+ *  it names nobody and no company, and says only what the offer is and how to sign it. */
+export function linkText(t: Wb11Terms, url: string): string {
+  const good = t.acceptBy ? ` It is good through ${longDay(t.acceptBy)}.` : ''
+  return `Here is the offer in writing: ${usd0(t.price)}, closing ${t.closing}. You can read it and sign right on your phone, no account needed: ${url}${good} Any questions, text me here.`
+}
+/** What is kept of that text: the words, never the link. */
+export const maskLink = (body: string) => body.replace(/\/sign\/[A-Za-z0-9_-]{16,}/g, '/sign/(link not kept)')
+
+/** Send one text and write down that it went (or why it did not). Never throws. */
+async function textAndLog(ports: ContractPorts, body: string, to: { to10: string; from: string },
+  log: { id: string; signerId: string | null; actor: string; now: Date }): Promise<TextSent> {
+  let r: TextSent
+  try {
+    if (!ports.text) throw new Error('texting is not set up')
+    r = await ports.text({ ...to, body })
+  } catch (e) {
+    r = { ok: false, reason: String(e instanceof Error ? e.message : e).slice(0, 200), uncertain: true }
+  }
+  await ports.rpc('contract_texted', { p_id: log.id, p_signer_id: log.signerId, p_to10: to.to10, p_from: to.from, p_actor: log.actor, p_ok: r.ok,
+    p_sid: r.ok ? r.sid : null, p_error: r.ok ? null : r.reason, p_body: maskLink(body), p_now: log.now.toISOString() })
+  return r
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -354,7 +411,9 @@ export async function sendOffer(ports: ContractPorts, x: {
   leadId: string; terms: Record<string, unknown>; includeRecr: boolean; sellers: unknown
   buyerSignature?: string | null; actor: string; actorId?: string | null; ip?: string | null; ua?: string | null
   expires?: Date; emailLinks?: boolean
-}): Promise<Result<{ id: string; links: { position: number; name: string; url: string; emailed_to?: string; email_error?: string }[] }>> {
+  /** 0351: text the first seller's link to this phone, from this number of ours */
+  textLink?: { to10: string; from: string }
+}): Promise<Result<{ id: string; links: OfferLink[] }>> {
   const now = (ports.now ?? (() => new Date()))()
   const { terms, problems } = checkTerms(x.terms)
   const s = checkSellers(x.sellers)
@@ -383,18 +442,26 @@ export async function sendOffer(ports: ContractPorts, x: {
   })
   const d = r.data as { ok: boolean; reason?: string; signers?: { id: string; position: number }[] } | null
   if (r.error || !d?.ok) return { ok: false, reason: r.error?.message ?? d?.reason ?? 'could not save the contract' }
-  const links: { position: number; name: string; url: string; emailed_to?: string; email_error?: string }[] = []
+  const links: OfferLink[] = []
   for (const [i, sel] of s.sellers.entries()) {
-    const link: (typeof links)[number] = { position: i + 1, name: sel.name, url: signUrl(ports.appUrl, tokens[i]) }
+    const link: OfferLink = { position: i + 1, name: sel.name, url: signUrl(ports.appUrl, tokens[i]) }
+    const signerId = d.signers?.find((g) => g.position === i + 1)?.id ?? null
+    if (x.textLink && i === 0) {
+      const t = await textAndLog(ports, linkText(terms, link.url), x.textLink, { id, signerId, actor: x.actor, now })
+      if (t.ok) link.texted_to = x.textLink.to10
+      else { link.text_error = t.reason; if (t.uncertain) link.text_uncertain = true }
+    }
     if (x.emailLinks && isEmail(sel.email)) {
       const m = await mailAndLog(ports, linkMail(terms, { name: sel.name, email: sel.email! }, link.url),
-        { id, signerId: d.signers?.find((g) => g.position === i + 1)?.id ?? null, what: 'link', actor: x.actor, now })
+        { id, signerId, what: 'link', actor: x.actor, now })
       if (m.ok) link.emailed_to = m.to; else link.email_error = m.reason
     }
     links.push(link)
   }
   return { ok: true, id, links }
 }
+export type OfferLink = { position: number; name: string; url: string; emailed_to?: string; email_error?: string
+  texted_to?: string; text_error?: string; text_uncertain?: boolean }
 
 export const signUrl = (appUrl: string, token: string) => `${appUrl.replace(/\/$/, '')}/sign/${token}`
 

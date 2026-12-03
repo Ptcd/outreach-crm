@@ -8,7 +8,7 @@ import { b64ToBytes } from './contractPdf.ts'
 import { WB11_B64 } from './wb11Template.generated.ts'
 import { notifyEveryone } from './notify.ts'
 import { notifyDeps } from './notifyDeno.ts'
-import type { Rpc } from './sending.ts'
+import { classifyFailure, senderEnv, twilioPort, type Rpc } from './sending.ts'
 import { sendMail } from './smtp.ts'
 
 export const CORS = {
@@ -54,6 +54,15 @@ export function contractPorts(): ContractPorts {
       },
     },
     notify: async (m) => { await notifyEveryone(deps, m) },
+    // 0351: the signing link by text. The same phone-company settings and live switch as every other text; the
+    // delivery report comes back to opener-status, which writes it on the message and the contract (record_delivery).
+    text: async (m) => {
+      const env = senderEnv((n) => Deno.env.get(n), `${Deno.env.get('SUPABASE_URL') ?? ''}/functions/v1`)
+      if (!env.live || !env.twilio) return { ok: false, reason: `texting is off on the server (${env.why})` }
+      const r = await twilioPort(env.twilio, fetch).send(`+1${m.to10}`, m.body, m.from, { statusCallback: true })
+      if (r.ok) return { ok: true, sid: r.sid }
+      return { ok: false, reason: `${r.httpStatus ?? 'no answer'} ${r.code ?? ''} ${r.message}`.trim().slice(0, 200), uncertain: classifyFailure(r) === 'uncertain' }
+    },
     // Offers go out from the company mailbox at welivewi.com when it is set up (tools\set_offer_email.ps1 puts
     // OFFER_SMTP_* in the function secrets; Colin types the password, nobody else sees it). Until then, or if that
     // mailbox refuses, they go out from the Gmail sender the app's other emails use, so an offer is never stuck.

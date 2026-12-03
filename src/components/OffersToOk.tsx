@@ -1,7 +1,8 @@
 // Offers by text waiting for Colin (Colin 2026-11-13: "Muse needs to check with me first"). Muse does the comp and the
 // one condition question; the server works the number by the rule (65% of the value fixed up, minus repairs; the most
 // at 70%) and puts it here. Nothing with a dollar figure leaves until Colin OKs that figure; a counter comes back
-// here too. A seller's yes shows here as "send the written offer", which is Colin's from the card.
+// here too. A seller's yes shows here with one tap (0351, Colin 2026-12-02): the written offer is made at the number
+// they said yes to and the signing link is texted to them on the thread they are on. No email is needed.
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -9,7 +10,9 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Badge, Empty, ErrorNote, Section } from '@/components/ui/form'
 import { supabase } from '@/lib/supabaseClient'
-import { fmtDateTime } from '@/lib/format'
+import { api } from '@/lib/queries'
+import { fmtDateTime, fmtPhone } from '@/lib/format'
+import { displayOwner } from '@/lib/cardTop'
 
 type Comp = { address?: string; sold_price?: number | string; sold_date?: string; sqft?: number | string; distance?: string | number; note?: string; url?: string }
 type Offer = {
@@ -23,6 +26,9 @@ type Offer = {
     asked_of_colin: number | null; ok_number: number | null }
   answer: { response: string | null; words: string | null; counter: number | null; accepted: number | null }
   comps: Comp[]; ask_kind: string | null; ask_note: string | null
+  /** 0351: who the contract would go to by text, and what stops it (only once they said yes) */
+  contract?: { phone10: string | null; name: string | null; can_text: boolean; why_not: string | null; voice: string | null; warn: string[]; email: string | null
+    out: { contract_id: string; status: string; sent_at: string } | null } | null
   records: { tier: string | null; why: string | null; equity: string | null; equity_line: string | null } | null
 }
 
@@ -32,7 +38,7 @@ const STEP: Record<string, string> = {
   retail: 'retail: Muse closes it', stop: 'the records say no: Muse closes it', passed: 'you passed: Muse closes it', answer_colin: 'Muse answers your question',
   ask_colin: 'coming to you', send_number: 'Muse texts the number', wait_reply: 'waiting on the seller (the number)', read_reply: 'Muse reads their answer',
   approve: 'Grok approves the number', propose: 'Grok sends you its number', number_queued: 'the text with the number is queued',
-  signing_details: 'Muse asks who signs', signing: 'out for signature', caller_has_it: 'a caller has the thread', close: 'Muse closes it',
+  signing: 'out for signature', caller_has_it: 'a caller has the thread', close: 'Muse closes it',
 }
 
 export function OffersToOk() {
@@ -54,7 +60,7 @@ export function OffersToOk() {
       <ErrorNote error={q.error} />
       {q.data && mine.length === 0 && <Empty>Nothing waiting for you.</Empty>}
       <div className="space-y-4">
-        {mine.map((o) => (o.next.step === 'written_offer' ? <YesCard key={o.offer_id} o={o} /> : <AskCard key={o.offer_id} o={o} onDone={done} />))}
+        {mine.map((o) => (o.next.step === 'written_offer' ? <YesCard key={o.offer_id} o={o} onDone={done} /> : <AskCard key={o.offer_id} o={o} onDone={done} />))}
       </div>
       {rest.length > 0 && (
         <ul className="mt-4 divide-y text-sm">
@@ -138,21 +144,79 @@ function AskCard({ o, onDone }: { o: Offer; onDone: () => void }) {
   )
 }
 
-function YesCard({ o }: { o: Offer }) {
+const TZ = 'America/Chicago'
+const todayIso = () => new Date().toLocaleDateString('en-CA', { timeZone: TZ })
+const addDays = (iso: string, n: number) => {
+  const [y, m, d] = iso.split('-').map(Number)
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10)
+}
+const niceDay = (iso: string) => new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { timeZone: 'UTC', month: 'long', day: 'numeric' })
+const CLOSE_IN = [14, 21, 30, 45, 60]
+
+/** A seller said yes to a texted number. One tap makes the written offer at that number, signed for the company with
+ *  the kept signature, and texts the signing link to the phone they are texting from. The server decides whether a
+ *  text may go (contract_text_check) and takes the offer back if the text is refused. */
+function YesCard({ o, onDone }: { o: Offer; onDone: () => void }) {
+  const c = o.contract ?? null
+  const [name, setName] = useState(c?.name || displayOwner(o.owner_name))
+  const [days, setDays] = useState(30)
+  const [busy, setBusy] = useState(false)
+  const [msg, setMsg] = useState<string | null>(null)
+  const [sent, setSent] = useState<string | null>(null)
+  const closingOn = addDays(todayIso(), days)
+  const send = async () => {
+    if (!c?.phone10) return
+    setBusy(true); setMsg(null)
+    const r = await api.contract({ action: 'quick_send', via: 'text', lead_id: o.lead_id, price: o.answer.accepted, closing_on: closingOn,
+      include_recr: true, sellers: [{ name: name.trim(), email: c.email ?? '', phone: c.phone10 }] })
+    setBusy(false)
+    if (!r.ok) { setMsg(r.reason ?? 'Not sent.'); return }
+    const l = ((r.links as { texted_to?: string; emailed_to?: string }[] | undefined) ?? [])[0]
+    setSent(`Sent. The signing link was texted to ${fmtPhone(l?.texted_to ?? c.phone10)}${l?.emailed_to ? ` and emailed to ${l.emailed_to}` : ''}.`)
+    onDone()
+  }
   return (
     <div className="rounded-xl border border-emerald-300 bg-emerald-50/60 p-3 dark:bg-emerald-950/20">
       <div className="flex flex-wrap items-center gap-2">
         <Badge tone="good">They said yes to {usd(o.answer.accepted)}</Badge>
-        <span className="text-sm font-semibold">{o.address ?? 'a card'}{o.city ? `, ${o.city}` : ''}</span>
+        <Link to={`/lead/${o.lead_id}`} className="text-sm font-semibold underline">{o.address ?? 'a card'}{o.city ? `, ${o.city}` : ''}</Link>
         <span className="text-xs text-muted-foreground">{o.owner_name}</span>
       </div>
       <div className="mt-2 space-y-1">
         {o.answer.words && <Line k="They wrote">&ldquo;{o.answer.words}&rdquo;</Line>}
-        <Line k="Who signs">{o.seller.signers}</Line>
-        <Line k="Email for the papers">{o.seller.seller_email}</Line>
+        {o.seller.signers && <Line k="Who signs, as they said it">{o.seller.signers}</Line>}
         {o.seller.timeline && <Line k="Timing">{o.seller.timeline}</Line>}
+        {c?.voice && <Line k="The thread speaks as">{c.voice}</Line>}
+        {(c?.warn ?? []).map((w) => <p key={w} className="text-sm font-medium text-amber-700 dark:text-amber-400">{w}</p>)}
       </div>
-      <p className="mt-3 text-sm"><Link to={`/lead/${o.lead_id}`} className="font-medium underline">Open the card and Send offer</Link>. Muse never sends the written offer.</p>
+      {sent ? <p className="mt-3 text-sm font-medium text-emerald-700 dark:text-emerald-400">{sent}</p> : c?.out ? (
+        <p className="mt-3 text-sm">An offer is already out for signature on this card. <Link to={`/lead/${o.lead_id}`} className="font-medium underline">Open the card</Link> to see it, send a new link or withdraw it.</p>
+      ) : (
+        <>
+          <div className="mt-3 grid gap-2 sm:grid-cols-[1fr_auto] sm:items-end">
+            <label className="block text-sm font-medium">Seller&apos;s name on the contract
+              <Input value={name} onChange={(e) => setName(e.target.value)} className="mt-1" />
+            </label>
+            <label className="block text-sm font-medium">Closing
+              <select aria-label="Closing" value={days} onChange={(e) => setDays(Number(e.target.value))}
+                className="mt-1 block h-10 w-full rounded-md border border-input bg-background px-2 text-sm">
+                {CLOSE_IN.map((n) => <option key={n} value={n}>{n < 30 ? `${n / 7} weeks` : `${n} days`} ({niceDay(addDays(todayIso(), n))})</option>)}
+              </select>
+            </label>
+          </div>
+          <p className="mt-2 text-xs text-muted-foreground">
+            The offer is the standing terms at {usd(o.answer.accepted)}, signed for the company, with the state condition report for them to fill in. They read it and sign on their phone.
+          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-2">
+            <Button className="h-12 sm:h-10" disabled={busy || !c?.can_text || !name.trim()} onClick={() => void send()}>
+              {busy ? 'Sending...' : `Text the contract to ${c?.phone10 ? fmtPhone(c.phone10) : 'them'}`}
+            </Button>
+            <Link to={`/lead/${o.lead_id}`} className="text-sm underline">or email it from the card</Link>
+          </div>
+          {!c?.can_text && <p className="mt-2 text-sm text-red-600">{c?.why_not ?? 'No phone to text it to.'}</p>}
+          {msg && <p className="mt-2 text-sm text-red-600">{msg}</p>}
+        </>
+      )}
     </div>
   )
 }

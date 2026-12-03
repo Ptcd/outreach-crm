@@ -3,6 +3,7 @@
 //   quick_preview / quick_send   Send offer: the card + the standing terms (0217) + who, how much, when.
 //                                Colin sends at any price; a caller only at Colin's number on the card; Muse never.
 //                                The offer goes out signed with Colin's kept signature and is emailed to each seller.
+//                                via: 'text' (0351): the link goes by text on the seller's own thread; no email needed.
 //   preview / send               Colin's long form, every term typed by him (0010). Colin only.
 //   new_link                     replaces a seller's link (email: true also emails it)
 //   void                         withdraws an unsigned offer
@@ -30,7 +31,7 @@ export async function handleContract(ports: ContractPorts, ctx: OfferContext | n
   const actor = (as ? CALLERS[as] : me.display_name) || 'Colin'
   const by = { actor, actorId: req.userId ?? null, ip: req.ip ?? null, ua: req.ua ?? null }
   const ask: QuickAsk = { price: body.price, closingOn: body.closing_on, sellers: body.sellers, includeRecr: body.include_recr !== false,
-    property: (body.property ?? undefined) as QuickAsk['property'] }
+    property: (body.property ?? undefined) as QuickAsk['property'], via: body.via === 'text' ? 'text' : undefined }
   const ok = (b: Record<string, unknown>): ApiReply => ({ status: 200, body: b })
 
   try {
