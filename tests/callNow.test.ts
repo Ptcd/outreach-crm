@@ -42,6 +42,15 @@ const reply = (lead: string, at: string, body = 'Yes I would sell', intent = 'in
 // 0347: a call booked for a time (the belt call_booked; named_date is the time the seller was given)
 const book = (lead: string, at: string, belt = 'call_booked') =>
   db.query(`update public.leads set belt = $3, belt_step = 2, named_event = 'call', named_date = $2::timestamptz where id = $1`, [lead, at, belt])
+// 0355: a call of theirs nobody picked up (inbound_calls, as the phone server logs it); lead null = the number was on no card
+let sid = 0
+const missedCall = async (lead: string | null, at: string, phone?: string, status = 'missed') => {
+  sid += 1
+  const p = phone ?? (await rows<{ v: string }>(`select value_normalized as v from public.contacts where lead_id = $1 limit 1`, [lead]))[0].v
+  await db.query(`insert into public.inbound_calls (call_sid, lead_id, from10, to_number, status, created_at, updated_at) values ($1, $2, $3, '+12626675223', $4, $5::timestamptz, $5::timestamptz)`,
+    [`CA${String(sid).padStart(32, '0')}`, lead, p, status, at])
+  return p
+}
 const dings = async (lead: string) => rows<{ kind: string; n: number; person: string }>(`select kind, n, person::text from public.call_now_dings where lead_id = $1 order by at, n`, [lead])
 
 beforeAll(async () => {
@@ -57,9 +66,9 @@ beforeAll(async () => {
 }, 120_000)
 beforeEach(async () => {
   await as(null)
-  await db.exec(`delete from public.call_now_dings; delete from public.reply_drafts; delete from public.messages; delete from public.tasks;
+  await db.exec(`delete from public.call_now_dings; delete from public.reply_drafts; delete from public.inbound_calls; delete from public.messages; delete from public.tasks;
     update public.leads set human_takeover_at = null, named_date = null where human_takeover_at is not null or named_date is not null;
-    update public.campaign_control set call_now_dings = true, booked_call_dings = true where id = 1`)
+    update public.campaign_control set call_now_dings = true, booked_call_dings = true, missed_call_dings = true where id = 1`)
   await appOpen(['thalia', 'adil'])           // both at work unless a test says otherwise: each keeps their own cards
 })
 // whose app is open right now (softphone_seen): that is who is working (0344)
@@ -105,16 +114,27 @@ describe('the dings for one seller', () => {
     expect(await claim(plus(t0, 200))).toEqual([])                    // no line to Colin either: they did it
   })
 
-  it('sends the first two at any hour outside quiet hours and holds the rest for the caller\'s own hours', async () => {
-    const c = await card('MORNING MOE')
+  it('sends the first two at any hour outside quiet hours and holds the rest until the caller can act: their hours, or their app open (0355)', async () => {
+    const c = await card('MORNING MOE', 'thalia')
+    const d = await card('MORNING MAY', 'thalia')
+    await appOpen([])                                                 // nobody's app is open: a weekday card stays Thalia's
     const t0 = T('09:00')
     await reply(c, plus(t0, -1))
-    expect((await claim(t0))[0]).toMatchObject({ n: 1 })
+    expect((await claim(t0))[0]).toMatchObject({ n: 1, person: 'thalia' })
     expect((await claim(plus(t0, 5)))[0]).toMatchObject({ n: 2 })
-    expect(await claim(plus(t0, 60))).toEqual([])                     // 10 AM: outside 2 PM to 7 PM
+    expect(await claim(plus(t0, 60))).toEqual([])                     // 10 AM: outside 2 PM to 7 PM, and her app is shut
     expect(await claim(T('13:59'))).toEqual([])
     const due = await claim(T('14:00'))
-    expect(due.find((d) => d.kind === 'ding')).toMatchObject({ n: 3 })
+    expect(due.find((x) => x.kind === 'ding')).toMatchObject({ n: 3 })
+    // the same morning with her app open at 10: the third goes then, hours or not
+    await db.exec(`delete from public.call_now_dings`)
+    await reply(d, plus(t0, -1))
+    await db.query(`update public.reply_drafts set intent = 'not_interested' where lead_id = $1`, [c])
+    expect((await claim(t0))[0]).toMatchObject({ n: 1, lead_id: d })
+    expect((await claim(plus(t0, 5)))[0]).toMatchObject({ n: 2 })
+    expect(await claim(plus(t0, 30))).toEqual([])
+    await appOpen(['thalia'])
+    expect((await claim(plus(t0, 60))).find((x) => x.kind === 'ding')).toMatchObject({ n: 3, lead_id: d })
   })
 
   it('says nothing in quiet hours, on the caller\'s day off, or with the switch off', async () => {
@@ -374,19 +394,18 @@ describe('a booked call dings its caller until they dial (0347)', () => {
     expect(head[0]).toMatchObject({ kind: 'ding', why: 'booked', early: true, n: 0, person: 'adil', lead_id: c, email: 'tyler.alerts@example.com' })
     expect(await claim(plus(t0, -5))).toEqual([])                     // one heads-up only
     const now = await claim(t0)
-    expect(now[0]).toMatchObject({ kind: 'ding', why: 'booked', early: false, n: 1, of: 6, person: 'adil', email: null })
-    expect(await claim(plus(t0, 4))).toEqual([])
-    expect((await claim(plus(t0, 5)))[0]).toMatchObject({ n: 2, person: 'adil' })     // his app is open: the card stays his
-    expect((await claim(plus(t0, 15)))[0]).toMatchObject({ n: 3 })
-    expect((await claim(plus(t0, 45)))[0]).toMatchObject({ n: 4 })
-    expect((await claim(plus(t0, 75)))[0]).toMatchObject({ n: 5 })
-    expect((await claim(plus(t0, 105)))[0]).toMatchObject({ n: 6 })
-    expect(await claim(plus(t0, 120))).toEqual([])
-    const gave = await claim(plus(t0, 135))
+    // 0355: a call we owe is dinged every two minutes, fifteen in all, not on the reply's gaps
+    expect(now[0]).toMatchObject({ kind: 'ding', why: 'booked', early: false, n: 1, of: 15, person: 'adil', email: null })
+    expect(await claim(plus(t0, 1))).toEqual([])
+    expect((await claim(plus(t0, 2)))[0]).toMatchObject({ n: 2, person: 'adil' })     // his app is open: the card stays his
+    for (let i = 3; i <= 15; i += 1) expect((await claim(plus(t0, 2 * (i - 1))))[0]).toMatchObject({ n: i })
+    expect(await claim(plus(t0, 30))).toEqual([])                     // every ding went (the last at :28)
+    expect(await claim(plus(t0, 37))).toEqual([])
+    const gave = await claim(plus(t0, 38))                            // Colin hears ten minutes after the last
     expect(gave).toHaveLength(1)
     expect(gave[0]).toMatchObject({ kind: 'gave_up', why: 'booked', person: 'colin', card_caller: 'adil', card_caller_name: 'Tyler', lead_id: c })
     expect(await claim(plus(t0, 170))).toEqual([])
-    expect((await dings(c)).map((d) => `${d.kind}${d.n}`)).toEqual(['ding0', 'ding1', 'ding2', 'ding3', 'ding4', 'ding5', 'ding6', 'gave_up6'])
+    expect((await dings(c)).map((d) => `${d.kind}${d.n}`)).toEqual(['ding0', ...Array.from({ length: 15 }, (_, i) => `ding${i + 1}`), 'gave_up15'])
     expect((await rows<{ why: string }>(`select distinct why from public.call_now_dings where lead_id = $1`, [c])).map((r) => r.why)).toEqual(['booked'])
   })
 
@@ -505,5 +524,136 @@ describe('a booked call dings its caller until they dial (0347)', () => {
     expect(g.body).toBe('Thalia was alerted 6 times and has not dialed. The call was booked for 3:30 PM.')
     expect(bookedWords('2026-12-03T21:30:00Z', new Date('2026-12-03T18:00:00Z'))).toBe('3:30 PM')
     expect(bookedWords('2026-12-03T21:30:00Z', new Date('2026-12-02T18:00:00Z'))).toBe('Thu 3:30 PM')
+  })
+})
+
+describe('a call nobody picked up dings until it is dialed (0355)', () => {
+  it('dings at once, then every two minutes, fifteen in all, then tells Colin ten minutes after the last', async () => {
+    const c = await card('MISSED MABEL', 'thalia')
+    const t0 = T('15:00')
+    const phone = await missedCall(c, plus(t0, -1))
+    const first = await claim(t0)
+    expect(first).toHaveLength(1)
+    expect(first[0]).toMatchObject({ kind: 'ding', why: 'missed', person: 'thalia', n: 1, of: 15, lead_id: c, phone10: phone, email: 'thalia.alerts@example.com' })
+    expect(await claim(plus(t0, 1))).toEqual([])
+    expect((await claim(plus(t0, 2)))[0]).toMatchObject({ why: 'missed', n: 2, email: null })
+    for (let i = 3; i <= 15; i += 1) expect((await claim(plus(t0, 2 * (i - 1))))[0]).toMatchObject({ n: i })
+    expect(await claim(plus(t0, 37))).toEqual([])
+    const gave = await claim(plus(t0, 38))
+    expect(gave).toHaveLength(1)
+    expect(gave[0]).toMatchObject({ kind: 'gave_up', why: 'missed', person: 'colin', card_caller: 'thalia', lead_id: c })
+    expect(await claim(plus(t0, 90))).toEqual([])
+  })
+
+  it('stops the moment the caller dials them back, or they get through on a later call', async () => {
+    const a = await card('DIALED DAN', 'thalia')
+    const b = await card('ANSWERED ANN', 'thalia')
+    const t0 = T('15:00')
+    await missedCall(a, plus(t0, -1)); const pb = await missedCall(b, plus(t0, -1))
+    expect((await claim(t0)).map((d) => d.lead_id).sort()).toEqual([a, b].sort())
+    await db.query(`insert into public.messages (lead_id, channel, direction, status, body, sent_at) values ($1, 'call', 'in', 'no_answer', 'Call: No answer', $2)`, [a, plus(t0, 1)])
+    await missedCall(b, plus(t0, 1), pb, 'answered')
+    expect(await claim(plus(t0, 2))).toEqual([])
+    expect(await claim(plus(t0, 200))).toEqual([])                    // and no line to Colin
+    // they ring again after the call back and nobody picks up: a new series, from that call
+    await missedCall(a, plus(t0, 210))
+    expect((await claim(plus(t0, 211)))[0]).toMatchObject({ why: 'missed', n: 1, lead_id: a })
+  })
+
+  it('a call missed before anyone is at work: one alert at once, then every two minutes from the moment the app opens', async () => {
+    const c = await card('EARLY ELLA', 'thalia')
+    await appOpen([])
+    const t0 = T('08:34')
+    await missedCall(c, t0)
+    expect((await claim(plus(t0, 1)))[0]).toMatchObject({ why: 'missed', n: 1, person: 'thalia' })
+    expect(await claim(plus(t0, 10))).toEqual([])                     // her app is shut and it is not her hours: nothing she could act on
+    expect(await claim(plus(t0, 40))).toEqual([])
+    await appOpen(['thalia'])                                         // 9:23: she opens the app
+    expect((await claim(T('09:23')))[0]).toMatchObject({ why: 'missed', n: 2 })
+    expect((await claim(T('09:25')))[0]).toMatchObject({ n: 3 })
+    expect((await claim(T('09:27')))[0]).toMatchObject({ n: 4 })
+  })
+
+  it('a number on no card when it rang is dinged once it is on exactly one live card', async () => {
+    const c = await card('FALLING CHRIS', 'thalia')
+    const other = await card('OTHER OWNER', 'thalia')
+    const t0 = T('15:00')
+    await missedCall(null, plus(t0, -30), '6085550111')
+    expect(await claim(t0)).toEqual([])                               // on no card: nobody's to call back from here
+    await db.query(`insert into public.contacts (lead_id, kind, value, value_normalized, line_type, person_name) values ($1, 'phone', '6085550111', '6085550111', 'mobile', 'Chris')`, [c])
+    const due = await claim(plus(t0, 1))
+    expect(due).toHaveLength(1)
+    expect(due[0]).toMatchObject({ why: 'missed', n: 1, lead_id: c, phone10: '6085550111' })
+    // the same number on two live cards is nobody's: no guess
+    await db.exec(`delete from public.call_now_dings`)
+    await db.query(`insert into public.contacts (lead_id, kind, value, value_normalized, line_type, person_name) values ($1, 'phone', '6085550111', '6085550111', 'mobile', 'Chris')`, [other])
+    expect(await claim(plus(t0, 2))).toEqual([])
+  })
+
+  it('never for a do-not-contact card, a blocked or bad number, a test card, Colin\'s card, an old call or with the switch off', async () => {
+    const dnc = await card('DNC DON', 'thalia')
+    const bad = await card('BAD BEA', 'thalia')
+    const stop = await card('STOP STAN', 'thalia')
+    const test = await card('TEST POWER 9', 'thalia')
+    const mine = await card('COLINS CORA', 'thalia')
+    const old = await card('OLD OTIS', 'thalia')
+    const t0 = T('15:00')
+    await db.query(`update public.leads set stage = 'dnc' where id = $1`, [dnc])
+    await db.query(`update public.contacts set status = 'bad' where lead_id = $1`, [bad])
+    await db.query(`update public.leads set locked_to = 'colin' where id = $1`, [mine])
+    for (const x of [dnc, bad, test, mine]) await missedCall(x, plus(t0, -1))
+    const ps = await missedCall(stop, plus(t0, -1))
+    await db.query(`insert into public.suppressed_phones (phone10, reason) values ($1, 'opt_out')`, [ps])
+    await missedCall(old, plus(t0, -49 * 60))
+    expect(await claim(t0)).toEqual([])
+    await db.query(`delete from public.suppressed_phones where phone10 = $1`, [ps])
+    await db.exec(`update public.campaign_control set missed_call_dings = false where id = 1`)
+    expect(await claim(t0)).toEqual([])
+    await db.exec(`update public.campaign_control set missed_call_dings = true where id = 1`)
+    expect((await claim(t0)).map((d) => d.lead_id)).toEqual([stop])
+  })
+
+  it('goes to whoever is working, and is not dinged twice when they also wrote back or a call is booked', async () => {
+    const c = await card('WEEKEND WILL', 'thalia')
+    const t0 = T('15:00')
+    await appOpen(['adil'])                                           // only Tyler's app is open
+    await reply(c, plus(t0, -5))
+    await missedCall(c, plus(t0, -1))
+    const due = await claim(t0)
+    expect(due).toHaveLength(1)
+    expect(due[0]).toMatchObject({ why: 'missed', person: 'adil', n: 1, moved_from: 'Thalia' })
+    expect((await rows<{ locked_to: string }>(`select locked_to::text from public.leads where id = $1`, [c]))[0].locked_to).toBe('adil')
+    await book(c, plus(t0, 2))
+    const next = await claim(plus(t0, 2))
+    expect(next).toHaveLength(1)
+    expect(next[0]).toMatchObject({ why: 'booked', lead_id: c })
+  })
+
+  it('the screen says when they rang, dials the number they rang from, and counts a dial from then', async () => {
+    const c = await card('SCREEN SUE', 'thalia')
+    await db.query(`insert into public.contacts (lead_id, kind, value, value_normalized, line_type, person_name) values ($1, 'phone', '9205550222', '9205550222', 'mobile', 'Sue')`, [c])
+    const t0 = T('15:00')
+    await db.query(`insert into public.messages (lead_id, channel, direction, status, body, sent_at) values ($1, 'call', 'in', 'no_answer', 'Call: No answer', $2)`, [c, T('12:00')])
+    await missedCall(c, plus(t0, -1), '9205550222')
+    await as('thalia@example.com')
+    const card0 = (await rpc('call_now_card', { p_lead_id: c, p_now: t0 })).data as Record<string, unknown>
+    expect(new Date(String(card0.missed_at)).toISOString()).toBe(new Date(plus(t0, -1)).toISOString())
+    expect(card0.phone10).toBe('9205550222')
+    expect(card0.dialed).toBe(false)                                 // the noon dial was before they rang
+  })
+
+  it('words the missed call, the repeat and the line to Colin, and one alert a card on the phone', () => {
+    const base = { id: 'x', lead_id: 'abc', person: 'thalia', email: null, owner_name: 'JUHL, CHRISTINA', address: '21 Falling Creek Drive', municipality: 'Janesville',
+      said: null, why: 'missed' as const, warm_at: '2026-12-04T14:34:00Z' }
+    const m = callNowMessage({ ...base, kind: 'ding', n: 1, of: 15 }, 'https://a.example')
+    expect(m.title).toBe('Missed call: Juhl, 21 Falling Creek Drive')
+    expect(m.body).toContain('They rang at 8:34 AM and nobody picked up')
+    expect(m.url).toBe('https://a.example/call-now/abc#callnow-abc')
+    expect(m.text).not.toContain('#callnow')
+    expect(callNowMessage({ ...base, kind: 'ding', n: 4, of: 15 }, 'https://a.example').title).toBe('Still waiting, missed call: Juhl, 21 Falling Creek Drive')
+    const g = callNowMessage({ ...base, kind: 'gave_up', person: 'colin', n: 15, card_caller: 'thalia', card_caller_name: 'Thalia' }, 'https://a.example')
+    expect(g.body).toBe('Thalia was alerted 15 times and has not dialed. They rang at 8:34 AM and nobody picked up.')
+    const sw = readFileSync(path.resolve(__dirname, '../public/sw.js'), 'utf8')
+    expect(sw).toMatch(/tag: options\.tag \|\| callNowTag\[1\], renotify: true/)
   })
 })

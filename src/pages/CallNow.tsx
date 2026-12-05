@@ -142,7 +142,8 @@ function One({ id }: { id: string }) {
   const caller = member?.person ?? c.caller ?? 'colin'
   const street = c.address ?? 'the property'
   const booked = c.booked_at ?? null
-  const opener = pickupLine(caller, booked ? 'booked' : 'hot_text', { first_name: name.first || 'there', street, estate: c.estate ? '1' : '' })
+  const missed = booked ? null : c.missed_at ?? null
+  const opener = pickupLine(caller, booked ? 'booked' : missed ? 'returned' : 'hot_text', { first_name: name.first || 'there', street, estate: c.estate ? '1' : '' })
   const five = (PHONE_SCRIPT as unknown as { core?: string[]; questions: { id: string; say: string }[] })
   const asks = (five.core ?? []).map((qid) => five.questions.find((x) => x.id === qid)).filter((x): x is { id: string; say: string } => !!x)
   const why = whyLine(c.reasons)
@@ -153,7 +154,7 @@ function One({ id }: { id: string }) {
     <div className="space-y-4">
       <section className="rounded-2xl border border-emerald-600/40 bg-emerald-50 p-4 shadow-[var(--shadow-soft)] dark:bg-emerald-950/30 sm:p-5" aria-label="Call now">
         <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
-          {booked ? `Booked call for ${bookedWords(booked)}. They are expecting it.` : 'A seller wrote back. Call now.'}
+          {booked ? `Booked call for ${bookedWords(booked)}. They are expecting it.` : missed ? `Missed call, ${bookedWords(missed)}. Nobody picked up. Call them back.` : 'A seller wrote back. Call now.'}
         </p>
         <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight">{name.full || place || 'A seller'}</h1>
         {name.full && <p className="text-sm text-muted-foreground">{place}</p>}

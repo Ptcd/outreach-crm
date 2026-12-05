@@ -82,7 +82,11 @@ self.addEventListener('push', (event) => {
   if (!ring) {
     // "Call now" (0342, url ends #callnow-...): a seller wrote back and is waiting for a call. It stays up until it is
     // tapped, buzzes, and carries a Call now button; any tap opens the call screen, which dials
-    if (/#callnow-/.test(data.url || '')) Object.assign(options, { requireInteraction: true, vibrate: CALL_NOW_BUZZ, actions: [{ action: 'call', title: 'Call now' }] })
+    // Since 0355 a call we owe dings every couple of minutes: one alert a card, replaced and buzzed again each time,
+    // never a pile of them.
+    const callNowTag = /#(callnow-[0-9a-f-]+)/i.exec(data.url || '')
+    if (callNowTag) Object.assign(options, { requireInteraction: true, vibrate: CALL_NOW_BUZZ, actions: [{ action: 'call', title: 'Call now' }],
+      tag: options.tag || callNowTag[1], renotify: true })
     event.waitUntil(self.registration.showNotification(data.title || 'Reply needs you', options))
     return
   }

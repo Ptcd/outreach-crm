@@ -6,6 +6,7 @@ export interface CallNowCard {
   lead_id: string; owner_name: string | null; address: string | null; municipality: string | null; reasons: string[]
   estate: boolean; caller: string | null; said: string | null; said_at: string | null
   booked_at?: string | null   // 0347: a call is booked for this time (ahead, or not a day old)
+  missed_at?: string | null   // 0355: they rang at this time and nobody picked up (the last two days)
   phone10: string | null; contact_id: string | null; phone_name: string | null; dialed: boolean
   thread: { who: 'us' | 'them'; body: string | null; at: string }[]; more: number; next_lead: string | null
   // 0349: what the caller tapped and typed on the first call, and whether there has been one

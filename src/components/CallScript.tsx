@@ -629,8 +629,8 @@ function ScriptLines({ lines }: { lines: { id: string; say: string; note?: strin
   )
 }
 
-type CallKind = 'hot_text' | 'inbound' | 'cold' | 'booked'
-const CALL_KIND_LABEL: Record<CallKind, string> = { hot_text: 'They texted us', inbound: 'They called us', cold: 'Cold call', booked: 'A booked call' }
+type CallKind = 'hot_text' | 'inbound' | 'cold' | 'booked' | 'returned'   // returned (0355): calling back a call nobody picked up
+const CALL_KIND_LABEL: Record<CallKind, string> = { hot_text: 'They texted us', inbound: 'They called us', cold: 'Cold call', booked: 'A booked call', returned: 'They rang and nobody picked up' }
 
 /** The first words on a call (docs/THALIA_TRAINING.md): the caller's own name, the street, and the question that fits. */
 // eslint-disable-next-line react-refresh/only-export-components
