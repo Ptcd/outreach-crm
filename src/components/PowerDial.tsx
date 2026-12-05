@@ -101,6 +101,15 @@ export function PowerDial({ caller }: { caller: string }) {
     },
   })
   const refetch = q.refetch
+  // 0356: how long the caller's list really is. The queue above loads 40 cards at a time, and "40 left" on a list of
+  // 900 reads as a short list (Tyler, 2026-12-05). A count only: what comes up is still the queue's business.
+  const total = useQuery({
+    queryKey: ['power_list_left'], staleTime: 60_000, refetchOnWindowFocus: true, refetchInterval: 120_000,
+    queryFn: async () => {
+      const r = await supabase.rpc('power_list_left')
+      return !r.error && typeof r.data === 'number' ? r.data : null
+    },
+  })
   const [stats, setStats] = useState<Stats>(loadStats)
   const [skipped, setSkipped] = useState<string[]>([])
   // how many calls were logged when each card was skipped: a skipped call-back comes back first after OWED_BACK more
@@ -490,7 +499,7 @@ export function PowerDial({ caller }: { caller: string }) {
         )}
         <span>{stats.reached} reached</span>
         <span>{stats.voicemails} voicemails</span>
-        <span className="text-muted-foreground">{list.length} left{minutes ? ` · ${minutes} min` : ''}</span>
+        <span className="text-muted-foreground" data-testid="power-left">{typeof total.data === 'number' && total.data > list.length ? `${total.data} on your list today` : `${list.length} left`}{minutes ? ` · ${minutes} min` : ''}</span>
         <label className="ml-auto flex items-center gap-1.5"><input type="checkbox" checked={auto} onChange={(e) => { setAuto(e.target.checked); setCountdown(null) }} /> Auto-dial next</label>
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={ringLimit} onChange={(e) => setRingLimit(e.target.checked)} /> Hang up after 5 rings</label>
         <label className="flex items-center gap-1.5" title="Rings this card and the next two together. The first person to pick up is your call. A voicemail that picks up is left the recorded message by itself when that number may have one."><input type="checkbox" checked={three} onChange={(e) => setLines(e.target.checked)} data-testid="three-lines" /> 3 lines</label>
