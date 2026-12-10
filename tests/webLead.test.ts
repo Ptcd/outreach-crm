@@ -106,6 +106,32 @@ describe('a form makes the card', () => {
   })
 })
 
+describe('Colin gets a text of every form (0365)', () => {
+  it('texts every field to Colin once, never for a TEST form', async () => {
+    await db.exec(`truncate public.ops_alerts`)
+    const r = await take(form({ email: 'pat@example.com', utm: { utm_source: 'facebook' } }))
+    await take(form({ name: 'TEST Nobody' }))
+    const texts = await rows<{ text: string }>(`select text from public.ops_alerts`)
+    expect(texts).toHaveLength(1)
+    const t = texts[0].text
+    expect(t).toMatch(/^Website form, /)
+    expect(t).toContain(`Name: Pat Seller ${n - 1}`)
+    expect(t).toMatch(/Phone: \(262\) 555-\d{4}/)
+    expect(t).toContain('Email: pat@example.com')
+    expect(t).toContain(`Address: ${n - 1} Website Way, Racine, 53403`)
+    expect(t).toContain('Situation: Behind on payments')
+    expect(t).toContain('They wrote: Need to sell before spring')
+    expect(t).toContain('Page: ')
+    expect(t).toMatch(/New card, (Thalia|Tyler)'s\. Dinging (Thalia|Tyler) now\./)
+    expect(t).toContain(`/lead/${r.lead_id}`)
+    expect(t.toLowerCase()).not.toContain('cash')
+    // a second form for the same house is texted too, as already a card
+    const again = await take(form({ address: `${n - 1} Website Way` }))
+    expect(again.lead_id).toBe(r.lead_id)
+    expect((await rows<{ text: string }>(`select text from public.ops_alerts order by id desc limit 1`))[0].text).toMatch(/Already a card/)
+  })
+})
+
 describe('the dings for a form', () => {
   it('dings at once and every two minutes, fifteen in all, then tells Colin; a dial stops it', async () => {
     const r = await take(form())
