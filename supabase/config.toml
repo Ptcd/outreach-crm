@@ -66,3 +66,8 @@ verify_jwt = false
 # Called by an owner login or by the desk through public.agreement_send with the shared secret; the function checks.
 [functions.agreement]
 verify_jwt = false
+
+# The seller site's form (0364, wicashhomebuyers.com): public, checked by Origin, a hidden field, a fill time and five
+# forms an hour per connection; web_lead_take makes or finds the card and the Call now dings start.
+[functions.web-lead]
+verify_jwt = false

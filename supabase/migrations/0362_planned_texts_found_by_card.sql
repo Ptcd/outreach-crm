@@ -12,7 +12,8 @@
 --
 -- 0361 gave the job ten minutes. This removes the reason it needed them.
 --
--- Run outside a transaction (CONCURRENTLY).
+-- Built live CONCURRENTLY on 2026-12-09, outside a transaction; the file says a plain build so the test database,
+-- which runs every migration in one go, can build it too. On the live database the index is already there.
 
-create index concurrently if not exists planned_openers_lead_step_idx
+create index if not exists planned_openers_lead_step_idx
   on public.planned_openers (lead_id, step);

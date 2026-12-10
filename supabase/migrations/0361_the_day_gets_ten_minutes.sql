@@ -9,7 +9,13 @@
 -- cron command itself, ahead of the call. This buys room; it does not make text_pool faster.
 -- Applied live at 4:20 PM on 12-09 (cron.alter_job), recorded here.
 
-select cron.alter_job(
-  (select jobid from cron.job where jobname = 'wpie-the-day'),
-  command := $$set statement_timeout = '600s'; select public.text_day_tick()$$
-);
+-- Guarded like 0349 so the test database (no pg_cron) still builds.
+do $mig$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.alter_job(
+      (select jobid from cron.job where jobname = 'wpie-the-day'),
+      command := $$set statement_timeout = '600s'; select public.text_day_tick()$$
+    );
+  end if;
+end $mig$;

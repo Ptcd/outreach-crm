@@ -69,7 +69,9 @@ function Waiting() {
                   {name && <span className="block truncate text-sm text-muted-foreground">{where(r)}</span>}
                   {r.booked_at
                     ? <span className="block text-sm font-medium text-emerald-800 dark:text-emerald-300">Booked call for {bookedWords(r.booked_at)}. They are expecting it.</span>
-                    : <span className="block text-sm">&ldquo;{r.said}&rdquo; <span className="text-muted-foreground">{agoWords(r.said_at)}</span></span>}
+                    : r.web
+                      ? <span className="block text-sm"><span className="font-medium text-emerald-800 dark:text-emerald-300">Filled the website form</span>{r.said ? <> &ldquo;{r.said}&rdquo;</> : null} <span className="text-muted-foreground">{agoWords(r.said_at)}</span></span>
+                      : <span className="block text-sm">&ldquo;{r.said}&rdquo; <span className="text-muted-foreground">{agoWords(r.said_at)}</span></span>}
                   <span className="block text-xs text-muted-foreground">
                     {r.booked_at ? 'Not called yet' : r.dials > 0 ? `Called ${r.dials} time${r.dials === 1 ? '' : 's'}, nobody reached` : 'Not called yet'}{owner ? ` · ${personLabel(r.caller) || r.caller}'s card` : ''}
                   </span>
@@ -143,7 +145,9 @@ function One({ id }: { id: string }) {
   const street = c.address ?? 'the property'
   const booked = c.booked_at ?? null
   const missed = booked ? null : c.missed_at ?? null
-  const opener = pickupLine(caller, booked ? 'booked' : missed ? 'returned' : 'hot_text', { first_name: name.first || 'there', street, estate: c.estate ? '1' : '' })
+  // 0364: they filled the form on the website and nothing newer (a booked call, a missed call) is what this call is about
+  const web = booked || missed ? null : c.web_at ?? null
+  const opener = pickupLine(caller, booked ? 'booked' : missed ? 'returned' : web ? 'web' : 'hot_text', { first_name: name.first || 'there', street, estate: c.estate ? '1' : '' })
   const five = (PHONE_SCRIPT as unknown as { core?: string[]; questions: { id: string; say: string }[] })
   const asks = (five.core ?? []).map((qid) => five.questions.find((x) => x.id === qid)).filter((x): x is { id: string; say: string } => !!x)
   const why = whyLine(c.reasons)
@@ -154,14 +158,14 @@ function One({ id }: { id: string }) {
     <div className="space-y-4">
       <section className="rounded-2xl border border-emerald-600/40 bg-emerald-50 p-4 shadow-[var(--shadow-soft)] dark:bg-emerald-950/30 sm:p-5" aria-label="Call now">
         <p className="text-xs font-semibold uppercase tracking-wide text-emerald-800 dark:text-emerald-300">
-          {booked ? `Booked call for ${bookedWords(booked)}. They are expecting it.` : missed ? `Missed call, ${bookedWords(missed)}. Nobody picked up. Call them back.` : 'A seller wrote back. Call now.'}
+          {booked ? `Booked call for ${bookedWords(booked)}. They are expecting it.` : missed ? `Missed call, ${bookedWords(missed)}. Nobody picked up. Call them back.` : web ? `Filled the website form, ${bookedWords(web)}. Call them now.` : 'A seller wrote back. Call now.'}
         </p>
         <h1 className="mt-1 text-2xl font-bold leading-tight tracking-tight">{name.full || place || 'A seller'}</h1>
         {name.full && <p className="text-sm text-muted-foreground">{place}</p>}
         {c.estate && <p className="mt-1 text-sm font-medium text-amber-800 dark:text-amber-300">Estate card: the name on it may be the person who died. Ask who you are speaking with.</p>}
         {c.said && (
           <p className="mt-3 rounded-xl bg-background p-3 text-base">
-            <span className="text-xs text-muted-foreground">They wrote {agoWords(c.said_at)}</span><br />&ldquo;{c.said}&rdquo;
+            <span className="text-xs text-muted-foreground">{web && c.said_at === web ? 'On the website form' : 'They wrote'} {agoWords(c.said_at)}</span><br />&ldquo;{c.said}&rdquo;
           </p>
         )}
         {c.phone10 ? (

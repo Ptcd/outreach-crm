@@ -6,9 +6,15 @@
 -- With the index from 0362 a run takes about 90 s; this keeps it from being cut off again.
 -- A SET inside the function does not re-arm the timer, so it goes in the job's command.
 
-select cron.alter_job(
-  (select jobid from cron.job where jobname = 'wpie-power-lists'),
-  command := (select case when command like 'set statement_timeout%' then command
-                          else 'set statement_timeout = ''600s''; ' || command end
-              from cron.job where jobname = 'wpie-power-lists')
-);
+-- Guarded like 0349 so the test database (no pg_cron) still builds.
+do $mig$
+begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.alter_job(
+      (select jobid from cron.job where jobname = 'wpie-power-lists'),
+      command := (select case when command like 'set statement_timeout%' then command
+                              else 'set statement_timeout = ''600s''; ' || command end
+                  from cron.job where jobname = 'wpie-power-lists')
+    );
+  end if;
+end $mig$;

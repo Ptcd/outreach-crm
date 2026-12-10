@@ -7,6 +7,7 @@ export interface CallNowCard {
   estate: boolean; caller: string | null; said: string | null; said_at: string | null
   booked_at?: string | null   // 0347: a call is booked for this time (ahead, or not a day old)
   missed_at?: string | null   // 0355: they rang at this time and nobody picked up (the last two days)
+  web_at?: string | null      // 0364: they filled the form on the website at this time (the last two days); said is what they wrote there
   phone10: string | null; contact_id: string | null; phone_name: string | null; dialed: boolean
   thread: { who: 'us' | 'them'; body: string | null; at: string }[]; more: number; next_lead: string | null
   // 0349: what the caller tapped and typed on the first call, and whether there has been one
@@ -17,6 +18,7 @@ export interface CallNowRow {
   lead_id: string; caller: string; owner_name: string | null; address: string | null; municipality: string | null
   said: string | null; said_at: string | null; dials: number; last_dial: string | null; estate: boolean
   booked_at?: string | null   // 0347: a booked call whose time is here
+  web?: boolean               // 0364: they filled the website form; said is what they wrote on it
 }
 
 /** The card a tapped ding asks us to dial: the address ends #callnow-<card id> (public/sw.js, callNow.ts on the server). */

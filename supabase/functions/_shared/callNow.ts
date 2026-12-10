@@ -11,6 +11,8 @@
 // card's caller (kind 'no_number', from booked_number_claim): a caller with no number at the booked time has nothing to say.
 // Since 0355 a call nobody picked up dings the same way (why = 'missed'), and a call we owe (booked or missed) is
 // dinged every couple of minutes until it is dialed.
+// Since 0364 a seller who filled the form on the website (wicashhomebuyers.com) dings the same way (why = 'web'): a call
+// we owe, every couple of minutes, the card first going to whoever is working.
 // Nothing here texts or calls a seller.
 import { firstName, snippet } from './notify.ts'
 
@@ -22,7 +24,8 @@ export interface CallNowDing {
   n?: number; of?: number; owner_name?: string | null; address?: string | null; municipality?: string | null
   said?: string | null; warm_at?: string | null; estate?: boolean; count?: number; card_caller?: string; card_caller_name?: string
   moved_from?: string | null   // 0344: the card just moved to this caller from the other one
-  why?: 'reply' | 'booked' | 'missed'   // 0347: a booked call (booked_at is the time the seller was given); 0355: a call nobody picked up (warm_at is when they rang)
+  why?: 'reply' | 'booked' | 'missed' | 'web'   // 0347: a booked call (booked_at is the time the seller was given); 0355: a call nobody picked up (warm_at is when they rang); 0364: the website form (warm_at is when they sent it)
+  phone10?: string | null
   booked_at?: string | null
   early?: boolean              // the heads-up before the booked time: it opens the screen and never dials
 }
@@ -53,6 +56,7 @@ export function callNowMessage(d: CallNowDing, appUrl: string): { title: string;
   const about = [who, d.address].filter(Boolean).join(', ') || 'A seller'
   const booked = d.why === 'booked'
   const missed = d.why === 'missed'
+  const web = d.why === 'web'
   const at = clock(d.booked_at ?? d.warm_at)
   if (d.kind === 'gave_up') {
     const caller = d.card_caller_name ?? d.card_caller ?? 'The caller'
@@ -60,6 +64,7 @@ export function callNowMessage(d: CallNowDing, appUrl: string): { title: string;
     const body = booked
       ? `${caller} was alerted ${d.n ?? 6} times and has not dialed. The call was booked for ${at}.`
       : missed ? `${caller} was alerted ${d.n ?? 6} times and has not dialed. They rang at ${at} and nobody picked up.`
+      : web ? `${caller} was alerted ${d.n ?? 6} times and has not dialed. They filled the website form at ${at}${d.said ? `: "${snippet(d.said, 80)}"` : '.'}`
       : `${caller} was alerted ${d.n ?? 6} times and has not dialed. They wrote at ${clock(d.warm_at)}: "${snippet(d.said ?? '', 80)}"`
     const url = `${app}/lead/${d.lead_id}`
     return { title, body, url, subject: title, text: `${title}\n${body}\n${url}`, html: `<p><strong>${esc(title)}</strong></p><p>${esc(body)}</p><p><a href="${url}">Open the card</a></p>` }
@@ -109,6 +114,21 @@ Nothing is sent from this email.`,
       text: `${lead}\n${where}\n\nCall them back: ${plain}\nNothing is sent from this email.`,
       html: `<p><strong>${esc(lead)}</strong></p><p>${esc(where)}</p>`
         + `<p><a href="${plain}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Call them back</a></p>`
+        + `<p style="color:#777;font-size:12px">Nothing is sent from this email.</p>`,
+    }
+  }
+  if (web) {
+    // 0364: they filled the form on the website and asked to be called; the ding dials the number they gave
+    const late = (d.n ?? 1) > 1
+    const said = snippet(d.said ?? '', 90)
+    const title = `${late ? 'Still waiting, website form' : 'Website form, call now'}: ${about}`
+    const body = `They filled the form at ${at} and asked for a call.${said ? ` "${said}"` : ''} ${moved}Tap to call them.`
+    const lead = `A seller filled the form on the website at ${at} Central and asked for a call.`
+    return {
+      title, body, url: `${plain}#callnow-${d.lead_id}`, subject: `Website form at ${at}: ${about}`,
+      text: `${lead}\n${where}${d.said ? `\n\nThey wrote: ${d.said}` : ''}\n\nCall them now: ${plain}\nNothing is sent from this email.`,
+      html: `<p><strong>${esc(lead)}</strong></p><p>${esc(where)}</p>${d.said ? `<p>They wrote: “${esc(d.said)}”</p>` : ''}`
+        + `<p><a href="${plain}" style="display:inline-block;background:#15803d;color:#fff;padding:12px 18px;border-radius:8px;text-decoration:none;font-weight:bold">Call them now</a></p>`
         + `<p style="color:#777;font-size:12px">Nothing is sent from this email.</p>`,
     }
   }
