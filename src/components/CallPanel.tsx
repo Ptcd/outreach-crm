@@ -76,8 +76,11 @@ export function CallPanel({ lead, contacts, inbound, replyFacts, messages, askFo
     nav({ search: '?call=1', hash: '#call-script' })
     setTimeout(() => document.getElementById('call-script')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
   }
+  // Not pinned (Tyler 2026-12-12: "this comes in front of the card and I cannot see what is on the back side"). It was
+  // pinned under the header when it was one Call button and the pillars; with three numbers, the add button and the
+  // script button it is about 390 px tall and covered 69% of a 1366 x 650 laptop screen as the card scrolled behind it.
   return (
-    <section className="z-20 space-y-2.5 md:sticky md:top-16 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-card to-card p-4 shadow-[var(--shadow-lift)]">
+    <section data-call-panel className="space-y-2.5 rounded-2xl border border-emerald-200 bg-gradient-to-br from-emerald-50 via-card to-card p-4 shadow-[var(--shadow-lift)]">
       {waitUntil && (
         <p className="rounded-lg bg-amber-100 px-3 py-2 text-sm font-medium text-amber-900">
           They asked us to check back on {fmtDate(waitUntil)}. The call goes on your list that day; nothing to do before then.

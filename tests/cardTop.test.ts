@@ -98,3 +98,15 @@ describe('whose number it is', () => {
     expect(roleWords('special_administrator')).toBe('special administrator')
   })
 })
+
+// Tyler 2026-12-12: the call box was pinned under the header and, at about 390 px, covered most of a laptop screen
+// while the card scrolled behind it. It scrolls with the page now.
+describe('the call box on a card', () => {
+  it('is never pinned over the card', async () => {
+    const { readFileSync } = await import('node:fs')
+    const src = readFileSync(new URL('../src/components/CallPanel.tsx', import.meta.url), 'utf8')
+    const open = src.slice(src.indexOf('<section data-call-panel'), src.indexOf('<section data-call-panel') + 400)
+    expect(open).toContain('data-call-panel')
+    expect(open).not.toMatch(/sticky|\bfixed\b/)
+  })
+})
