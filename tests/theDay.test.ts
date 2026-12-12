@@ -284,3 +284,33 @@ describe('500 delivered a day (0310, Colin 2026-11-23)', () => {
     await db.query(`update public.campaign_control set daily_cap = 400, day_send_ceiling = 700 where id = 1`)
   })
 })
+
+describe("weekday texts in the callers' hours (0367, Colin 2026-12-11)", () => {
+  it('a weekday inside the dates drips from 3:00 PM; a Saturday and the hire\'s first day keep the full window', async () => {
+    await db.exec(`update public.campaign_control set day_backstop = true, day_backstop_after = '08:40', window_start = '09:00', window_end = '19:00' where id = 1`)
+    const listed = async (ownerId: number, d: string, lockedTo: 'thalia' | 'adil') => {
+      const id = await card(ownerId, { owner: `DREW DRIP`, lockedTo })
+      await fit(ownerId, 'ok', { tier: 'B', asOf: d })
+      await db.query(`insert into public.text_day (day, lead_id, step, kind, phone, voice, ord) values ($1, $2, 1, 'first', $3, $4, 1)`,
+        [d, id, await phoneOf(id), lockedTo === 'adil' ? 'Tyler' : 'Thalia'])
+      return id
+    }
+    const drip = (at: string) => one<Record<string, unknown>>('public.text_day_backstop($1)', [at])
+    const when = async (id: string) => (await rows<{ at: string }>(
+      `select to_char(scheduled_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as at from public.planned_openers where lead_id = $1`, [id])).map((x) => x.at)
+    // Tuesday 2026-12-15: nothing is written in the morning; the first text goes at 3:00 PM Central (21:00 UTC)
+    const tue = await listed(130, '2026-12-15', 'thalia')
+    expect(await drip('2026-12-15T15:00:00Z')).toMatchObject({ ran: true, queued: 0, left: 1 })
+    expect(await when(tue)).toEqual([])
+    expect(await drip('2026-12-15T20:50:00Z')).toMatchObject({ ran: true, queued: 1, left: 0 })
+    expect(await when(tue)).toEqual(['2026-12-15 21:00'])
+    // Saturday 2026-12-19 is unchanged: from 9:00 AM Central (15:00 UTC)
+    const sat = await listed(131, '2026-12-19', 'adil')
+    expect(await drip('2026-12-19T14:50:00Z')).toMatchObject({ ran: true, queued: 1 })
+    expect(await when(sat)).toEqual(['2026-12-19 15:00'])
+    // Tuesday 2027-01-05, the hire's first day: back to the full window
+    const jan = await listed(132, '2027-01-05', 'thalia')
+    expect(await drip('2027-01-05T14:50:00Z')).toMatchObject({ ran: true, queued: 1 })
+    expect(await when(jan)).toEqual(['2027-01-05 15:00'])
+  })
+})
